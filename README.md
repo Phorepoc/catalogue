@@ -52,6 +52,14 @@ the image). On a Phorepoc image, which is a device with `z:\resource\phorepoc\de
 out of every list and search, and `pheget install` answers it with `-46202` ("Built into the system"); another item that
 `requires` it counts it as met. On any other phone the listing is an ordinary one. `pheget list -all` shows it anyway.
 
+## Older versions
+
+The index lists every release of a package (`versions`, newest first). On an app's page, Options > Previous versions
+shows them with their size and date, and which one is installed; choosing one installs that release over the installed
+one (the newest then shows as an update again). From the command line: `pheget install <id> -version <tag>`. The system
+installer does not compare versions, so an older release installs as an upgrade; when the installed copy refuses it
+(error -30483), uninstall it first.
+
 ## Older Symbian phones
 
 `catalogue-arm.sis` is an ARM build for the Symbian^3 platform, so it also installs on the older Nokia Symbian^3 phones
