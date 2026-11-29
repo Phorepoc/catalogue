@@ -91,6 +91,7 @@ public:
 		iItems.Close();
 		delete iGet;
 		delete iDetailId;
+		iVersionTags.ResetAndDestroy();
 		}
 
 	// MPheGetObserver
@@ -445,6 +446,11 @@ public:
 		}
 	void UiBack()
 		{
+		if (iView->Mode() == CPheCatalogueView::ESources && iVersionsOpen)
+			{
+			CloseVersions();
+			return;
+			}
 		if (iView->Mode() == CPheCatalogueView::ESources)
 			{
 			CloseSources();
@@ -972,13 +978,18 @@ private:
 		Cba()->SetCommandSetL(R_PHESTORE_CBA_DETAILS);
 		}
 
-	void InstallL()
+	// aVersion: a row of the index's "versions" (Previous versions), -1 = the newest release
+	void InstallL(TInt aVersion = -1)
 		{
 		if (iBusy || iView->Mode() != CPheCatalogueView::EDetails || !iDetailId)
 			return;
 		TPheGetItem item;
 		if (!iGet->FindL(*iDetailId, item))
 			return;
+		TPtrC8 newest = item.Tag();
+		if (aVersion >= 0 && !iGet->SelectVersion(item, aVersion))
+			return;
+		TBool older = aVersion >= 0 && item.Tag() != newest;
 		iLastProgress = -1;
 		// Catalogue itself (its listing's group): SWI shuts down a running exe that a package replaces, so an update
 		// installed from this process would end it in the middle of the install. As the S^3 store did (IAD's
@@ -1009,10 +1020,16 @@ private:
 				iView->SetDetailsButton(_L("Try again"), ETrue);
 				return;
 				}
-			TBuf<160> cmd;
+			TBuf<200> cmd;
 			TBuf<64> id16;
 			id16.Copy(item.Id().Left(64));
 			cmd.Format(_L("install %S -drive c -after %u -restart phestore.exe"), &id16, (TUint)RProcess().Id().Id());
+			if (aVersion >= 0)
+				{
+				TBuf<40> tag16;
+				tag16.Copy(item.Tag().Left(40));
+				cmd.AppendFormat(_L(" -version %S"), &tag16);
+				}
 			RProcess updater;
 			TInt err = updater.Create(_L("pheget.exe"), cmd);
 			if (err == KErrNone)
@@ -1046,7 +1063,21 @@ private:
 			return;
 			}
 		TInt row = iView->DetailsRow();
-		if (result == KErrNone)
+		if (result == KErrNone && older)
+			{
+			// an older version: installed, and the newest is an update again
+			TBuf<64> msg;
+			TBuf<40> tag16;
+			tag16.Copy(item.Tag().Left(40));
+			msg.Format(_L("Installed %S"), &tag16);
+			iView->SetDetailsStatus(msg, EFalse, -1);
+			iView->SetDetailsButton(_L("Update"), ETrue);
+			iView->UpdateRow(row, TPheRow::EUpdate);
+			iMineDirty = ETrue;
+			SetExtras(item);
+			CountUpdates();
+			}
+		else if (result == KErrNone)
 			{
 			iView->SetDetailsStatus(_L("Installed"), EFalse, -1);
 			iView->SetDetailsButton(_L("Installed"), EFalse);
@@ -1064,6 +1095,8 @@ private:
 				msg.Copy(_L("Built into the system"));
 			else if (result == KPheSwiErrFileInUse)
 				msg.Format(_L("A file it replaces is in use or the system's (%d)"), result);
+			else if (result == KPheSwiErrUpgrade)
+				msg.Copy(_L("The installed copy refuses it: uninstall, then install this version"));
 			else
 				msg.Format(_L("Install failed (%d)"), result);
 			iView->SetDetailsStatus(msg, ETrue, -1);
@@ -1099,6 +1132,101 @@ private:
 			TRAP_IGNORE(uid = iGet->PackageUidL(aItem));
 		iView->SetDetailsExtras(open, uid != 0);
 		}
+	// ---- Previous versions: every release of the app shown (the index's "versions"), newest first, each installable
+
+	void OpenVersionsL()
+		{
+		if (iBusy || iView->Mode() != CPheCatalogueView::EDetails || !iDetailId)
+			return;
+		TPheGetItem item;
+		if (!iGet->FindL(*iDetailId, item))
+			return;
+		const CPheJson* vs = item.Versions();
+		iVersionTags.ResetAndDestroy();
+		iView->ClearSources();
+		TBuf8<32> installed;
+		iGet->InstalledTagL(item, installed);
+		TPtrC8 newest = item.Tag();
+		for (TInt i = 0; vs && i < vs->Count(); ++i)
+			{
+			TPheGetItem v = item;
+			if (!iGet->SelectVersion(v, i))
+				continue;
+			TPtrC8 tag8 = v.Tag();
+			TBuf<64> title;
+			CnvUtfConverter::ConvertToUnicodeFromUtf8(title, tag8.Left(40));
+			if (tag8 == newest)
+				title.Append(_L("  (latest)"));
+			TBuf<120> info;
+			const CPheJson* size = v.iRelease->Get(_L8("size"));
+			if (size)
+				Fmt(info, size->Int());
+			TPtrC8 when = vs->At(i).GetStr(_L8("published")).Left(10);
+			if (when.Length())
+				{
+				TBuf<16> w16;
+				w16.Copy(when);
+				if (info.Length())
+					info.Append(_L(" - "));
+				info.Append(w16);
+				}
+			if (installed.Length() && installed == tag8)
+				info.Append(_L(" - installed"));
+			HBufC8* t = tag8.AllocLC();
+			iVersionTags.AppendL(t);
+			CleanupStack::Pop(t);
+			iView->AddSourceRowL(TPheSrc::EVersion, title, info, EFalse, ETrue);
+			}
+		TBuf<120> head;
+		CnvUtfConverter::ConvertToUnicodeFromUtf8(head, (item.Name().Length() ? item.Name() : item.Id()).Left(60));
+		head.Append(_L(": versions"));
+		iView->SetSourcesTitle(head);
+		iView->SetSourcesStatus(iVersionTags.Count() ? _L("Choose a version to install it") : _L("The index lists no versions"), EFalse);
+		iVersionsOpen = ETrue;
+		TRAP_IGNORE(Cba()->SetCommandSetL(R_AVKON_SOFTKEYS_OPTIONS_BACK));
+		iView->ShowSources();
+		RDebug::Printf("PH: [phestore] ui: versions page open (%d versions)", iVersionTags.Count());
+		}
+	// back to the app's page
+	void CloseVersions()
+		{
+		iVersionsOpen = EFalse;
+		iView->SetSourcesTitle(KNullDesC);
+		iView->ClearSources();
+		TRAP_IGNORE(OpenDetailsL(iView->DetailsRow()));
+		}
+	// a version row: confirm, then install it from the app's page (its bar and status)
+	void UiVersion(TInt aRow)
+		{
+		if (!iVersionsOpen || aRow < 0 || aRow >= iVersionTags.Count() || iBusy)
+			return;
+		TBuf<64> tag16;
+		tag16.Copy(iVersionTags[aRow]->Left(40));
+		TBuf<128> q;
+		q.Format(_L("Install %S?"), &tag16);
+		CAknQueryDialog* dlg = NULL;
+		TRAPD(qerr, dlg = CAknQueryDialog::NewL());
+		TInt ok = 0;
+		if (qerr == KErrNone)
+			TRAP(qerr, ok = dlg->ExecuteLD(R_PHESTORE_CONFIRM_QUERY, q));
+		if (qerr != KErrNone || !ok)
+			return;
+		// the row's place in "versions" (rows skip the entries SelectVersion refuses)
+		TPheGetItem item;
+		if (!iDetailId || !iGet->FindL(*iDetailId, item))
+			return;
+		TInt at = -1;
+		const CPheJson* vs = item.Versions();
+		for (TInt i = 0; vs && i < vs->Count() && at < 0; ++i)
+			if (vs->At(i).Type() == CPheJson::EObject && vs->At(i).GetStr(_L8("tag")) == *iVersionTags[aRow])
+				at = i;
+		if (at < 0)
+			return;
+		CloseVersions();
+		RDebug::Printf("PH: [phestore] ui: install version %d", at);
+		TRAP_IGNORE(InstallL(at));
+		}
+
 	void UiOpenApp()
 		{
 		TPheGetItem item;
@@ -1179,6 +1307,15 @@ private:
 	void DynInitMenuPaneL(TInt aResourceId, CEikMenuPane* aMenuPane)
 		{
 		CAknAppUi::DynInitMenuPaneL(aResourceId, aMenuPane);
+		if (aResourceId == R_PHESTORE_MENU)
+			{
+			// Previous versions: on an app's page whose index lists more than one release
+			TPheGetItem item;
+			TBool any = EFalse;
+			if (iView->Mode() == CPheCatalogueView::EDetails && iDetailId && !iBusy && iGet->FindL(*iDetailId, item))
+				any = item.Versions() && item.Versions()->Count() > 1;
+			aMenuPane->SetItemDimmed(EPheStoreCmdVersions, !any);
+			}
 		RDebug::Printf("PH: [phestore] ui: options");
 		}
 
@@ -1203,6 +1340,9 @@ private:
 			break;
 		case EPheStoreCmdSources:
 			OpenSources();
+			break;
+		case EPheStoreCmdVersions:
+			TRAP_IGNORE(OpenVersionsL());
 			break;
 		case EPheStoreCmdRefresh:
 			if (!iBusy && iView->Mode() == CPheCatalogueView::EList)
@@ -1257,6 +1397,8 @@ private:
 	TInt iKeepOffset;
 	TInt iLastProgress;
 	HBufC8* iDetailId;
+	TBool iVersionsOpen;                               // the Sources page shows the app's versions (Previous versions)
+	RPointerArray<HBufC8> iVersionTags;                // that page's rows: each version's tag
 	};
 
 class CPheStoreDocument : public CAknDocument

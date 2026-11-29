@@ -10,7 +10,8 @@ enum TPheStoreCommand
 	EPheStoreCmdInstall = 0x7000,
 	EPheStoreCmdDetails,
 	EPheStoreCmdRefresh,
-	EPheStoreCmdSources
+	EPheStoreCmdSources,
+	EPheStoreCmdVersions
 	};
 
 #endif

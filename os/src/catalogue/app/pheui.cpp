@@ -88,6 +88,7 @@ CPheCatalogueView::~CPheCatalogueView()
 	iRows.Close();
 	ClearSources();
 	iSrc.Close();
+	delete iSrcTitle;
 	delete iSrcStatus;
 	delete iLoadMsg;
 	delete iPageTitle;
@@ -601,6 +602,12 @@ void CPheCatalogueView::SetSourcesStatus(const TDesC& aStatus, TBool aError)
 
 // Shows the page; coming from the list it remembers the list's place (ShowList returns there). The rows are the
 // application's to keep current (ClearSources / AddSourceRowL, then Redraw).
+void CPheCatalogueView::SetSourcesTitle(const TDesC& aTitle)
+	{
+	delete iSrcTitle;
+	iSrcTitle = aTitle.Length() ? aTitle.Alloc() : NULL;
+	}
+
 void CPheCatalogueView::ShowSources()
 	{
 	if (iMode == EList)
@@ -1389,7 +1396,7 @@ void CPheCatalogueView::RenderSources()
 			TextClipped(*iSrcStatus, *iFInfo, iMargin, y + iAscInfo, w - 2 * iMargin, iSrcStatusError ? KRed : KText2);
 		}
 	_LIT(KTitle, "Sources");
-	DrawHeader(KTitle);
+	DrawHeader(iSrcTitle ? *iSrcTitle : static_cast<const TDesC&>(KTitle));
 	}
 
 // A tap (aX = its x) or the Enter key (aX < 0) on a row of the Sources page. The application may rebuild the rows.
@@ -1405,6 +1412,9 @@ void CPheCatalogueView::SourceAction(TInt aRow, TInt aX)
 	case TPheSrc::EUser:
 		if (aX < 0 || InRemoveZone(aX))
 			iUi.UiSourceRemove(aRow - 1);              // (row 0 is the default index)
+		break;
+	case TPheSrc::EVersion:
+		iUi.UiVersion(aRow);
 		break;
 	default:
 		iUi.UiSourceAdd();

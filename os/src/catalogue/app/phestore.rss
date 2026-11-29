@@ -59,6 +59,7 @@ RESOURCE MENU_PANE r_phestore_menu
 	items =
 		{
 		MENU_ITEM { command = EPheStoreCmdRefresh; txt = "Refresh"; },
+		MENU_ITEM { command = EPheStoreCmdVersions; txt = "Previous versions"; },
 		MENU_ITEM { command = EPheStoreCmdSources; txt = "Sources"; },
 		MENU_ITEM { command = EAknSoftkeyExit; txt = "Exit"; }
 		};

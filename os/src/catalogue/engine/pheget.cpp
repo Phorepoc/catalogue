@@ -5,7 +5,8 @@
 // log as "PH: [pheget] ..." (PhoneLab and `ph` read those).
 //
 //   pheget list [-all] [-index <url|path>] [-no-default]      the items that fit this device (-all: every item)
-//   pheget install <id> [-drive <c|e>] [-index ...] [-no-default] [-after <pid>] [-restart <exe>]
+//   pheget install <id> [-drive <c|e>] [-version <tag>] [-index ...] [-no-default] [-after <pid>] [-restart <exe>]
+//                                                               -version: that release of the index's "versions", not the newest
 //                                                               -after: first wait (up to 30 s) for that process to end;
 //                                                               -restart: then start that exe (Catalogue's self-update)
 //   pheget device                                               the board / architecture / core version the device reports
@@ -15,6 +16,7 @@
 #include <e32base.h>
 #include <e32debug.h>
 #include "pheget.h"
+#include "phejson.h"
 
 class TLogObserver : public MPheGetObserver
 	{
@@ -45,6 +47,7 @@ static TInt RunL()
 	TChar drive('c');
 	TUint after = 0;
 	TPtrC restart;
+	TPtrC version;
 	for (TPtrC tok = lex.NextToken(); tok.Length(); tok.Set(lex.NextToken()))
 		{
 		if (tok == _L("-index"))
@@ -58,6 +61,8 @@ static TInt RunL()
 			TLex pid(lex.NextToken());
 			pid.Val(after);
 			}
+		else if (tok == _L("-version"))
+			version.Set(lex.NextToken());
 		else if (tok == _L("-restart"))
 			restart.Set(lex.NextToken());
 		else if (tok == _L("-drive"))
@@ -198,7 +203,26 @@ static TInt RunL()
 				result = KErrNotFound;
 				}
 			else
-				result = get->InstallL(item, drive);
+				{
+				result = KErrNone;
+				if (version.Length())               // a chosen release: find its tag in the item's versions
+					{
+					TBuf8<40> v8;
+					v8.Copy(version.Left(40));
+					const CPheJson* vs = item.Versions();
+					TInt at = KErrNotFound;
+					for (TInt i = 0; vs && i < vs->Count() && at < 0; ++i)
+						if (vs->At(i).Type() == CPheJson::EObject && vs->At(i).GetStr(_L8("tag")) == v8)
+							at = i;
+					if (at < 0 || !get->SelectVersion(item, at))
+						{
+						RDebug::Printf("PH: [pheget] %S: no version %S in the index", &id8, &v8);
+						result = KErrNotFound;
+						}
+					}
+				if (result == KErrNone)
+					result = get->InstallL(item, drive);
+				}
 			);
 		if (err != KErrNone)
 			{
@@ -208,7 +232,7 @@ static TInt RunL()
 		}
 	else
 		{
-		RDebug::Printf("PH: [pheget] usage: pheget list [-all] | install <id> [-drive c] | device | sources | add <url|path> | remove <n|url> | default on|off  [-index <url|path>] [-no-default]");
+		RDebug::Printf("PH: [pheget] usage: pheget list [-all] | install <id> [-drive c] [-version <tag>] | device | sources | add <url|path> | remove <n|url> | default on|off  [-index <url|path>] [-no-default]");
 		result = KErrArgument;
 		}
 	CleanupStack::PopAndDestroy(get);

@@ -30,14 +30,22 @@ const TInt KErrPheGetBuiltIn = -46202;
 // SWI's KSWInstErrFileInUse (SWInstDefs.h): a file the package would install is in use, or the image's own copy of it
 // has no ROM stub that lets the package replace it (KErrInvalidEclipsing)
 const TInt KPheSwiErrFileInUse = -30477;
+// SWI's KSWInstUpgradeError (SWInstDefs.h): SWI refused the package as an upgrade of the installed one (its planner's
+// KErrInvalidUpgrade: removable state differs, the installed one is SU-signed, or it is in ROM without the RU flag).
+// SWI never compares versions (an older version installs as an upgrade); this is what installing an older version
+// can meet, and removing the installed package first is the way past it.
+const TInt KPheSwiErrUpgrade = -30483;
 
 // One item of an index (pointers into the loaded index tree; valid while the engine is).
 class TPheGetItem
 	{
 public:
+	TPheGetItem() : iItem(NULL), iRelease(NULL), iVersion(NULL), iIndex(0) {}
 	const CPheJson* iItem;
-	const CPheJson* iRelease;       // the newest resolved release, or NULL
+	const CPheJson* iRelease;       // the release to install: the newest resolved one, or a chosen version's asset; or NULL
+	const CPheJson* iVersion;       // the chosen "versions" entry (CPheGet::SelectVersion), NULL = the newest release
 	TInt iIndex;                    // which loaded index it came from
+	const CPheJson* Versions() const;   // the index's "versions" of the item (newest first), or NULL
 	TPtrC8 Id() const;
 	TPtrC8 Name() const;
 	TPtrC8 Summary() const;
@@ -93,6 +101,9 @@ public:
 	// The download half of InstallL: the release's package into the cache (or the cached copy), its hash checked;
 	// aFile = the package. KErrNone = ready to install. Leaves on a failed fetch.
 	TInt FetchPackageL(const TPheGetItem& aItem, TFileName& aFile);
+	// Points aItem at one release of its "versions" (0 = the newest): the asset of the engine's architecture, and the
+	// version's tag for Tag(). EFalse when the index has no such version (aItem is then unchanged).
+	TBool SelectVersion(TPheGetItem& aItem, TInt aIndex) const;
 	// The SIS package UID of an installed item: recorded at install (uids.txt), else read from its cached package;
 	// 0 = unknown.
 	TUint32 PackageUidL(const TPheGetItem& aItem);

@@ -27,7 +27,18 @@ TPtrC8 TPheGetItem::Id() const { return iItem->GetStr(_L8("id")); }
 TPtrC8 TPheGetItem::Name() const { return iItem->GetStr(_L8("name")); }
 TPtrC8 TPheGetItem::Summary() const { return iItem->GetStr(_L8("summary")); }
 TPtrC8 TPheGetItem::Category() const { return iItem->GetStr(_L8("category")); }
-TPtrC8 TPheGetItem::Tag() const { return iRelease ? iRelease->GetStr(_L8("tag")) : TPtrC8(KNullDesC8); }
+TPtrC8 TPheGetItem::Tag() const
+	{
+	if (iVersion)
+		return iVersion->GetStr(_L8("tag"));
+	return iRelease ? iRelease->GetStr(_L8("tag")) : TPtrC8(KNullDesC8);
+	}
+
+const CPheJson* TPheGetItem::Versions() const
+	{
+	const CPheJson* v = iItem ? iItem->Get(_L8("versions")) : NULL;
+	return v && v->Type() == CPheJson::EArray ? v : NULL;
+	}
 TPtrC8 TPheGetItem::Group() const { return iItem->GetStr(_L8("group")); }
 
 // ---- construction
@@ -1113,7 +1124,7 @@ TInt CPheGet::InstallL(const TPheGetItem& aItem, TChar aDrive)
 	TInt ferr = FetchPackageL(aItem, file);
 	if (ferr != KErrNone)
 		return ferr;
-	TPtrC8 tag = aItem.iRelease->GetStr(_L8("tag"));
+	TPtrC8 tag = aItem.Tag();
 	SwiUI::TInstallOptions opts;
 	opts.iUpgrade = SwiUI::EPolicyAllowed;
 	opts.iOptionalItems = SwiUI::EPolicyAllowed;
@@ -1154,6 +1165,31 @@ TInt CPheGet::InstallL(const TPheGetItem& aItem, TChar aDrive)
 	return err;
 	}
 
+TBool CPheGet::SelectVersion(TPheGetItem& aItem, TInt aIndex) const
+	{
+	const CPheJson* v = aItem.Versions();
+	if (!v || aIndex < 0 || aIndex >= v->Count() || v->At(aIndex).Type() != CPheJson::EObject)
+		return EFalse;
+	const CPheJson& ver = v->At(aIndex);
+	const CPheJson* assets = ver.Get(_L8("assets"));
+	if (!assets || assets->Type() != CPheJson::EArray || assets->Count() == 0 || ver.GetStr(_L8("tag")).Length() == 0)
+		return EFalse;
+	// a listing is one architecture's package (its id names it), so its versions' assets are that package's; the
+	// newest release's asset name picks the same file when a version carries more than one
+	const CPheJson* pick = NULL;
+	TPtrC8 want = aItem.iRelease ? aItem.iRelease->GetStr(_L8("asset")) : TPtrC8(KNullDesC8);
+	for (TInt i = 0; i < assets->Count() && !pick; ++i)
+		if (assets->At(i).Type() == CPheJson::EObject && (!want.Length() || assets->At(i).GetStr(_L8("asset")) == want))
+			pick = &assets->At(i);
+	if (!pick)
+		pick = &assets->At(0);
+	if (pick->Type() != CPheJson::EObject)
+		return EFalse;
+	aItem.iRelease = pick;
+	aItem.iVersion = &ver;
+	return ETrue;
+	}
+
 TInt CPheGet::FetchPackageL(const TPheGetItem& aItem, TFileName& aFile)
 	{
 	TPtrC8 id = aItem.Id();
@@ -1163,7 +1199,7 @@ TInt CPheGet::FetchPackageL(const TPheGetItem& aItem, TFileName& aFile)
 	TPtrC8 asset = rel.GetStr(_L8("asset"));
 	TPtrC8 url = rel.GetStr(_L8("url"));
 	TPtrC8 sha = rel.GetStr(_L8("sha256"));
-	TPtrC8 tag = rel.GetStr(_L8("tag"));
+	TPtrC8 tag = aItem.Tag();
 	if (asset.Length() == 0 || asset.Length() > 100 || asset.Locate('\\') >= 0 || asset.Locate('/') >= 0
 		|| asset.Find(_L8("..")) >= 0 || url.Length() == 0 || sha.Length() != 64)
 		{

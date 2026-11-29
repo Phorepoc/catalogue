@@ -31,6 +31,7 @@ public:
 	virtual void UiSourceToggleDefault() = 0;    // the Phorepoc index's switch
 	virtual void UiSourceRemove(TInt aSource) = 0;   // Remove on an added source (0-based among the added ones)
 	virtual void UiSourceAdd() = 0;              // "Add source"
+	virtual void UiVersion(TInt aRow) = 0;       // a row of the Previous versions page (the Sources page's EVersion rows)
 	// the toolbar's tabs: the application decides which rows each one shows (all / categories / search / installed)
 	virtual void UiTab(TInt aTab) = 0;           // a tab was chosen (0 Home, 1 Categories, 2 Search, 3 My apps); chosen again = its start
 	virtual void UiTabBack() = 0;
@@ -42,7 +43,7 @@ public:
 class TPheSrc
 	{
 public:
-	enum TKind { EDefault, EUser, EAdd };
+	enum TKind { EDefault, EUser, EAdd, EVersion };   // EVersion: a row of an app's Previous versions page (a chevron)
 	TKind iKind;
 	HBufC* iTitle;
 	HBufC* iInfo;
@@ -103,6 +104,7 @@ public:
 	void ClearSources();
 	void AddSourceRowL(TPheSrc::TKind aKind, const TDesC& aTitle, const TDesC& aInfo, TBool aOn, TBool aEnabled);
 	void ShowSources();
+	void SetSourcesTitle(const TDesC& aTitle);   // the page's header ("" = "Sources"): the same page lists an app's versions
 	void SetSourcesStatus(const TDesC& aStatus, TBool aError);   // one line under the rows ("" = none)
 	TInt Tab() const { return iTab; }
 	TInt DetailsRow() const { return iDetailRow; }
@@ -185,6 +187,7 @@ private:
 	RPointerArray<TPheRow> iRows;
 	RPointerArray<TPheSrc> iSrc;
 	HBufC* iSrcStatus;
+	HBufC* iSrcTitle;           // the Sources page's header when it lists an app's versions
 	TBool iSrcStatusError;
 	TInt iSrcRowH, iSrcZoneW;   // the Sources page's row height and the width of its Remove zone
 	TInt iGeneration;
