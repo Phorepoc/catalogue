@@ -104,7 +104,11 @@ static HBufC8* ReadFileL(RFs& aFs, const TDesC& aName)
 // without it the architecture is the one this program was built for and the board is unknown (= any).
 void CPheGet::ReadDeviceL()
 	{
-#if defined(__arm__) || defined(__MARM__)
+#if defined(__aarch64__)
+	iArch = _L8("arm64");
+#elif defined(__x86_64__) && defined(__LP64__)
+	iArch = _L8("x64");
+#elif defined(__arm__) || defined(__MARM__)
 	iArch = _L8("arm");
 #else
 	iArch = _L8("x32");

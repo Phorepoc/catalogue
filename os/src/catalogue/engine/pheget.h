@@ -20,7 +20,7 @@ class CPheJson;
 namespace SwiUI { class RSWInstSilentLauncher; }
 
 _LIT(KPheGetDefaultIndex, "https://phorepoc.github.io/index/index.json");
-_LIT(KPheGetDeviceFile, "z:\\resource\\phorepoc\\device.txt");   // board=<name> / arch=<arm|x32>, from the adaptation
+_LIT(KPheGetDeviceFile, "z:\\resource\\phorepoc\\device.txt");   // board=<name> / arch=<arm|x32|arm64|x64>, from the adaptation
 _LIT(KPheGetDir, "c:\\data\\pheget\\");                          // indexes.txt (extra indexes), installed.txt
 _LIT(KPheGetDownloads, "c:\\data\\installs\\");                  // the package cache (prefill = offline installs)
 // InstallL's answer when a listing (or one it requires) names a compatibility.min_core above the image's core= (device.txt)
