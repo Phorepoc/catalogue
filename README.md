@@ -10,8 +10,8 @@ download engine (`pheget`) that you can also use from the command line.
 
 ## Releases
 
-Every release has Catalogue as an installable SIS file for each architecture: `catalogue-arm.sis` for phones and
-`catalogue-x32.sis` for the PC. The [release workflow](.github/workflows/release.yml) builds them from this repository
+Every release has Catalogue as an installable SIS file for each architecture: `catalogue-arm.sis` for phones,
+`catalogue-x32.sis` for the PC, and `catalogue-arm64.sis` / `catalogue-x64.sis` for the 64-bit Phorepoc images. The [release workflow](.github/workflows/release.yml) builds them from this repository
 with the pdk's `package.yml`.
 
 ## Two ways to get it
@@ -34,7 +34,8 @@ Leave `-arch arm` out for the PC. The components are:
 **Installed as a package.** The SIS holds the app, its registration and its icon. Install it on an image that was built
 without Catalogue, or on an older Nokia Symbian^3 phone (below).
 
-**Added to an image build.** Every release also has `catalogue-arm-addon.tar.gz` and `catalogue-x32-addon.tar.gz`: the built
+**Added to an image build.** Every release also has an add-on archive per architecture (`catalogue-arm-addon.tar.gz`,
+`catalogue-x32-addon.tar.gz`, `catalogue-arm64-addon.tar.gz`, `catalogue-x64-addon.tar.gz`): the built
 files laid out by their image path (`sys/bin/...`, `resource/apps/...`, `private/10003a3f/apps/...`) with a manifest that
 names the architecture and the pdk and core commits they were built against. Add one to an existing build of an image of
 the same architecture, built without Catalogue (`-O rom-exclude=<its key>` if the base has it):
