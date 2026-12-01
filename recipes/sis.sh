@@ -6,6 +6,7 @@
 # ($PHOREPOC_BUILD/sis/catalogue-<arch>.sis).
 #
 #   ARM  (older Nokia Symbian^3 phones and Phorepoc phones): --arm = the ARM image, targeted at the Symbian^3 platform UID.
+#   arm64 / x64 (the 64-bit Phorepoc images): P64 images, packaged as x32 (make_sis.py reads PHOREPOC_ARCH).
 #   x32  (Phorepoc PC images). --rom-upgrade: the package installs over an image's own Catalogue, which carries a ROM
 #        stub of the same UID (registry rom_stub, pdk tools/rom_stubs.py).
 #
@@ -16,7 +17,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 ARCH=${PHOREPOC_ARCH:-arm}
-case "$ARCH" in arm) AFL=--arm;; x32) AFL=;; *) echo "ARCH must be arm or x32 (got '$ARCH')"; exit 1;; esac
+case "$ARCH" in arm) AFL=--arm;; x32|arm64|x64) AFL=;; *) echo "ARCH must be arm, x32, arm64 or x64 (got '$ARCH')"; exit 1;; esac
 : "${PHOREPOC_PDK:?set PHOREPOC_PDK}" "${PHOREPOC_BUILD:?set PHOREPOC_BUILD}"
 # our own code is AGPL-3.0-only: its text and the NOTICE (with the section 7 terms) travel with the package
 LIC=
