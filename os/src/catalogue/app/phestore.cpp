@@ -886,7 +886,9 @@ private:
 		TInt state = TPheRow::EFree;
 		if (installed.Length())
 			state = (installed == aItem.Tag()) ? TPheRow::EInstalled : TPheRow::EUpdate;
-		iView->AddRowL(name, info, tag, state, aItem.iItem->GetStr(_L8("icon_url")));
+		// the scalable icon when the listing has one (rendered at the row's size), else the bitmap one
+		TPtrC8 svgIcon = aItem.iItem->GetStr(_L8("icon_svg_url"));
+		iView->AddRowL(name, info, tag, state, svgIcon.Length() ? svgIcon : aItem.iItem->GetStr(_L8("icon_url")));
 		}
 
 	static void Fmt(TDes& aOut, TInt64 aBytes)

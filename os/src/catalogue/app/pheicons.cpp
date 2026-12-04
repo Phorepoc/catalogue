@@ -8,8 +8,11 @@
 #include <bautils.h>
 #include <bitdev.h>
 #include <bitstd.h>
+#include <SVGEngineInterfaceImpl.h>
+#include <SVGRequestObserver.h>
 
 extern TInt PheStoreSince();
+static const TInt KSvgMax = 256 * 1024;        // an icon's SVG larger than this is not an icon
 _LIT(KIconDir, "c:\\data\\pheget\\icons\\");
 static const TInt KGapMs = 10;                 // between two icons (the loader runs at low priority: a touch goes first anyway)
 static const TInt KCacheMax = 64;              // decoded icons kept
@@ -159,7 +162,81 @@ void CPheIconLoader::CachePath(const TDesC8& aUrl, TDes& aPath)
 	TUint32 h = Hash(aUrl);
 	aPath = KIconDir;
 	aPath.AppendNumFixedWidth(h, EHex, 8);
-	aPath.Append(_L(".png"));
+	const TInt n = aUrl.Length();
+	aPath.Append(n >= 4 && aUrl.Mid(n - 4).CompareF(_L8(".svg")) == 0 ? _L(".svg") : _L(".png"));
+	}
+
+namespace
+	{
+	// the SVG engine's callbacks: an icon fetches nothing and runs no scripts
+	class TSvgQuiet : public MSvgRequestObserver
+		{
+	public:
+		void UpdateScreen() {}
+		TBool ScriptCall(const TDesC&, CSvgElementImpl*) { return EFalse; }
+		TInt FetchImage(const TDesC&, RFs&, RFile&) { return KErrNotSupported; }
+		TInt FetchFont(const TDesC&, RFs&, RFile&) { return KErrNotSupported; }
+		void UpdatePresentation(const TInt32&) {}
+		};
+
+	void LeaveIfSvgErrorL(MSvgError* aErr)
+		{
+		if (aErr && aErr->HasError() && !aErr->IsWarning())
+			User::Leave(aErr->SystemErrorCode() != KErrNone ? aErr->SystemErrorCode() : KErrCorrupt);
+		}
+	}
+
+// the listing's SVG Tiny icon, drawn straight at the row's icon size (the steps of the icon server's SVG handler:
+// UseDom with the target bitmaps, aspect ratio kept and centred, view box, Start)
+void CPheIconLoader::RenderSvgL(const TDesC& aPath)
+	{
+	const TSize target = iView.IconSize();
+	RFile f;
+	User::LeaveIfError(f.Open(iFs, aPath, EFileRead | EFileShareReadersOnly));
+	CleanupClosePushL(f);
+	TInt size = 0;
+	User::LeaveIfError(f.Size(size));
+	if (size <= 0 || size > KSvgMax)
+		User::Leave(KErrCorrupt);
+	HBufC8* buf = HBufC8::NewLC(size);
+	TPtr8 data = buf->Des();
+	User::LeaveIfError(f.Read(data));
+	CFbsBitmap* icon = new (ELeave) CFbsBitmap;
+	CleanupStack::PushL(icon);
+	User::LeaveIfError(icon->Create(target, EColor16MU));
+	CFbsBitmap* mask = new (ELeave) CFbsBitmap;
+	CleanupStack::PushL(mask);
+	User::LeaveIfError(mask->Create(target, EGray256));
+	CFbsBitmap* dummy = new (ELeave) CFbsBitmap;
+	CleanupStack::PushL(dummy);
+	TFontSpec spec;
+	TSvgQuiet quiet;
+	CSvgEngineInterfaceImpl* engine = CSvgEngineInterfaceImpl::NewL(dummy, &quiet, spec);
+	CleanupStack::PushL(engine);
+	engine->SetBackgroundColor(0);
+	engine->SetDRMMode(EFalse);
+	TInt handle = 0;
+	LeaveIfSvgErrorL(engine->PrepareDom(data, handle));
+	if (!handle)
+		User::Leave(KErrCorrupt);
+	TRAPD(err,
+		LeaveIfSvgErrorL(engine->UseDom(handle, icon, mask, target, EColor16MU, EGray256));
+		engine->SetPreserveAspectRatio(NULL, ESvgPreserveAspectRatio_XmidYmid, ESvgMeetOrSlice_Meet, ETrue);
+		engine->ChooseViewBoxIfNotSet(handle);
+		MSvgError* startErr = NULL;
+		engine->Start(startErr);
+		LeaveIfSvgErrorL(startErr);
+		engine->UseDom(handle, NULL, NULL, TSize(0, 0), ENone, ENone));
+	engine->DeleteDom(handle);
+	User::LeaveIfError(err);
+	CleanupStack::PopAndDestroy(2, dummy);              // engine, dummy
+	CleanupStack::Pop(2, icon);                         // mask, icon
+	CleanupStack::PopAndDestroy(2, &f);                 // buf, f
+	Remember(iView.RowIconUrl(iRow), icon, mask);
+	iView.SetIcon(iRow, icon, mask);
+	++iDone;
+	if (iDone <= 3 || iDone == 12)
+		RDebug::Printf("PH: [phestore] TIMING icon %d ready, SVG (row %d) at %d ms", iDone, iRow, PheStoreSince());
 	}
 
 void CPheIconLoader::RunL()
@@ -245,6 +322,20 @@ void CPheIconLoader::RunL()
 void CPheIconLoader::Decode(const TDesC& aPath)
 	{
 	TInt row = iRow;
+	const TInt n = aPath.Length();
+	if (n >= 4 && aPath.Mid(n - 4).CompareF(_L(".svg")) == 0)
+		{
+		TRAPD(err, RenderSvgL(aPath));
+		if (err != KErrNone)
+			{
+			RDebug::Printf("PH: [phestore] icon: row %d SVG failed (%d)", row, err);
+			iFs.Delete(aPath);
+			iView.MarkIcon(row, TPheRow::EFailed);
+			}
+		iRow = -1;
+		Schedule(KGapMs);
+		return;
+		}
 	TRAPD(err, StartDecodeL(aPath));
 	if (err != KErrNone)
 		{
