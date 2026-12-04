@@ -561,11 +561,18 @@ public:
 		if (!dlg->ExecuteLD(R_PHESTORE_ADD_SOURCE_QUERY))
 			return;                                        // cancelled
 		address.Trim();
+		for (TInt i = 0; i < address.Length(); ++i)        // the editor turns a typed '-' into U+2011 (and kin): an address
+			if (address[i] >= 0x2010 && address[i] <= 0x2015 || address[i] == 0x2212)   // needs the ASCII hyphen
+				address[i] = '-';
 		if (address.Length() == 0 || address.CompareF(_L("https://")) == 0)
 			return;
 		TRAP(err, iGet->AddSourceL(address));
 		if (err == KErrArgument)
 			{
+			RDebug::Print(_L("PH: [phestore] add-source rejected: \"%S\" (%d chars)"), &address, address.Length());
+			for (TInt i = 0; i < address.Length(); ++i)
+				if (address[i] <= ' ' || address[i] > '~')
+					RDebug::Printf("PH: [phestore] add-source: char %d = U+%04X", i, address[i]);
 			ShowSourcesStatus(_L("Not an index address: use http(s)://host/... or a path like c:\\data\\index.json"), ETrue);
 			return;
 			}
