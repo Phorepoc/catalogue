@@ -31,6 +31,7 @@ private:
 	void Schedule(TInt aMs);
 	void StartDecodeL(const TDesC& aPath);
 	void Decode(const TDesC& aPath);
+	void RenderSvgL(const TDesC& aPath);           // an SVG icon: rendered at the row's size (synchronous, small)
 	void FinishDecodeL();
 	void Drop();
 	static void CachePath(const TDesC8& aUrl, TDes& aPath);
