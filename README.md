@@ -53,6 +53,9 @@ the image). On a Phorepoc image, which is a device with `z:\resource\phorepoc\de
 out of every list and search, and `pheget install` answers it with `-46202` ("Built into the system"); another item that
 `requires` it counts it as met. On any other phone the listing is an ordinary one. `pheget list -all` shows it anyway.
 
+The opposite is `compatibility.legacy` set to `false`: the package is for Phorepoc OS only, and an older Symbian phone does not
+see it (the NetSurf engine has a package of its own for those phones). A listing without the flag is shown everywhere.
+
 ## Older versions
 
 The index lists every release of a package (`versions`, newest first). On an app's page, Options > Previous versions

@@ -280,13 +280,16 @@ static void TestLoadingL(RFs& aFs, CPheGet& aGet)
 	}
 
 // compatibility.builtin_on_phorepoc: on a Phorepoc image (device.txt exists) the listing is left out of ItemsL and InstallL
-// refuses it; on any other phone it is an ordinary item. ItemsL(..., ETrue) always has it.
+// refuses it; on any other phone it is an ordinary item. ItemsL(..., ETrue) always has it. compatibility.legacy = false is the
+// opposite: left out and refused on any phone without device.txt.
 static void TestBuiltInL(RFs& aFs, CPheGet& aGet)
 	{
 	_LIT8(KJson, "{\"items\":["
 		"{\"id\":\"plain\",\"name\":\"Plain\",\"compatibility\":{\"arch\":[\"x32\",\"arm\"]}},"
 		"{\"id\":\"builtin\",\"name\":\"Built in\",\"compatibility\":{\"arch\":[\"x32\",\"arm\"],\"builtin_on_phorepoc\":true}},"
-		"{\"id\":\"notbuiltin\",\"name\":\"Not\",\"compatibility\":{\"arch\":[\"x32\",\"arm\"],\"builtin_on_phorepoc\":false}}]}");
+		"{\"id\":\"notbuiltin\",\"name\":\"Not\",\"compatibility\":{\"arch\":[\"x32\",\"arm\"],\"builtin_on_phorepoc\":false}},"
+		"{\"id\":\"newonly\",\"name\":\"New\",\"compatibility\":{\"arch\":[\"x32\",\"arm\"],\"legacy\":false}},"
+		"{\"id\":\"both\",\"name\":\"Both\",\"compatibility\":{\"arch\":[\"x32\",\"arm\"],\"legacy\":true}}]}");
 	WriteFileL(aFs, KLocalA, KJson);
 	TRAP_IGNORE(aGet.AddSourceL(KLocalA));                // (the earlier test may have left it listed)
 	aGet.SetDefaultIndexL(EFalse);
@@ -298,13 +301,16 @@ static void TestBuiltInL(RFs& aFs, CPheGet& aGet)
 	RArray<TPheGetItem> all;
 	CleanupClosePushL(all);
 	aGet.ItemsL(all, ETrue);
-	CHECK(all.Count() == 3);
-	TBool builtinShown = EFalse;
+	CHECK(all.Count() == 5);
+	TBool builtinShown = EFalse, newShown = EFalse;
 	for (TInt i = 0; i < shown.Count(); ++i)
 		if (shown[i].Id() == _L8("builtin"))
 			builtinShown = ETrue;
+		else if (shown[i].Id() == _L8("newonly"))
+			newShown = ETrue;
 	CHECK(builtinShown != aGet.IsPhorepoc());            // hidden exactly on a Phorepoc image
-	CHECK(shown.Count() == (aGet.IsPhorepoc() ? 2 : 3));
+	CHECK(newShown == aGet.IsPhorepoc());                // hidden exactly on an older phone
+	CHECK(shown.Count() == 4);
 	TPheGetItem item;
 	CHECK(aGet.FindL(_L8("builtin"), item));             // (a lookup by id still finds it)
 	CHECK(CPheGet::BuiltInOnPhorepoc(item.iItem));
@@ -315,6 +321,8 @@ static void TestBuiltInL(RFs& aFs, CPheGet& aGet)
 		TRAPD(leave, r = aGet.InstallL(item, 'c'));
 		CHECK(leave == KErrNone && r == KErrPheGetBuiltIn);
 		}
+	CHECK(aGet.FindL(_L8("newonly"), item) && aGet.NotForThisPhone(item.iItem) == !aGet.IsPhorepoc());
+	CHECK(aGet.FindL(_L8("both"), item) && !aGet.NotForThisPhone(item.iItem));
 	CHECK(aGet.FindL(_L8("notbuiltin"), item) && !CPheGet::BuiltInOnPhorepoc(item.iItem));
 	CleanupStack::PopAndDestroy(2, &shown);
 	aGet.ResetIndexes();

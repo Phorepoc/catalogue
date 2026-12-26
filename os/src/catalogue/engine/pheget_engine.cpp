@@ -557,6 +557,13 @@ TBool CPheGet::BuiltInOnPhorepoc(const CPheJson* aItem)
 	return flag && flag->Type() == CPheJson::EBool && flag->Bool();
 	}
 
+TBool CPheGet::NotForThisPhone(const CPheJson* aItem) const
+	{
+	const CPheJson* compat = aItem ? aItem->Get(_L8("compatibility")) : NULL;
+	const CPheJson* flag = compat ? compat->Get(_L8("legacy")) : NULL;
+	return !iPhorepoc && flag && flag->Type() == CPheJson::EBool && !flag->Bool();     // (no flag: nothing is known, it is listed)
+	}
+
 void CPheGet::ItemsL(RArray<TPheGetItem>& aItems, TBool aAll)
 	{
 	for (TInt x = 0; x < iIndexes.Count(); ++x)
@@ -569,7 +576,7 @@ void CPheGet::ItemsL(RArray<TPheGetItem>& aItems, TBool aAll)
 				continue;
 			if (!aAll)
 				{
-				if (HiddenHere(&it))             // Phorepoc OS has it itself: neither listed nor searched
+				if (HiddenHere(&it) || NotForThisPhone(&it))     // Phorepoc OS has it itself, or an older phone has another: neither listed nor searched
 					continue;
 				const CPheJson* compat = it.Get(_L8("compatibility"));
 				const CPheJson* arch = compat ? compat->Get(_L8("arch")) : NULL;
@@ -1071,6 +1078,11 @@ TInt CPheGet::InstallL(const TPheGetItem& aItem, TChar aDrive)
 		{
 		Log(_L8("%S: built into this system, not installed"), &id);
 		return KErrPheGetBuiltIn;
+		}
+	if (NotForThisPhone(aItem.iItem))
+		{
+		Log(_L8("%S: only for Phorepoc OS"), &id);
+		return KErrNotSupported;
 		}
 	if (!aItem.iRelease)
 		{

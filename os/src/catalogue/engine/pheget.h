@@ -78,6 +78,8 @@ public:
 	// ETrue when this device is a Phorepoc one and the item is built in: such items are left out of ItemsL (unless aAll)
 	// and never installed (InstallL: KErrPheGetBuiltIn), and a "requires" of one counts as met.
 	TBool HiddenHere(const CPheJson* aItem) const { return iPhorepoc && BuiltInOnPhorepoc(aItem); }
+	// ETrue when the listing says compatibility.legacy = false and this is an older phone: a package made for it has a listing of its own.
+	TBool NotForThisPhone(const CPheJson* aItem) const;
 
 	// Loads aExtra (may be empty), the default index (unless aNoDefault, or switched off while another source exists)
 	// and the sources in c:\data\pheget\indexes.txt.
