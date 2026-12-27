@@ -1290,17 +1290,55 @@ void CPheGet::InstalledTagL(const TDesC8& aId, TDes8& aTag)
 void CPheGet::InstalledTagL(const TPheGetItem& aItem, TDes8& aTag)
 	{
 	InstalledTagL(aItem.Id(), aTag);
+	TFileName stub;
+	TEntry e;
+	if (aTag.Length() == 0 && StubFile(aItem, stub) && iFs.Entry(stub, e) == KErrNone)
+		aTag = KPheGetInImage;                  // a fresh image: the browser is in it, but Catalogue never installed it
+	}
+
+TBool CPheGet::StubFile(const TPheGetItem& aItem, TDes& aFile)
+	{
 	const TPtrC8 group = aItem.Group();
-	if (aTag.Length() || group.Length() == 0 || group.Length() > 64)
-		return;
-	TFileName stub(_L("z:\\system\\install\\"));   // a fresh image: the browser is in it, but Catalogue never installed it
+	if (group.Length() == 0 || group.Length() > 64)
+		return EFalse;
 	TBuf<64> g;
 	g.Copy(group);
-	stub.Append(g);
-	stub.Append(_L("_stub.sis"));
-	TEntry e;
-	if (iFs.Entry(stub, e) == KErrNone)
-		aTag = KPheGetInImage;
+	aFile = _L("z:\\system\\install\\");
+	aFile.Append(g);
+	aFile.Append(_L("_stub.sis"));
+	return ETrue;
+	}
+
+TBool CPheGet::StubVersion(const TDesC8& aStub, TDes8& aTag)
+	{
+	// fields are a type, a length and the content, each at a multiple of 4; the package's SISVersion (type 4) is the
+	// only one of its type and holds three numbers
+	for (TInt i = 0; i + 20 <= aStub.Length(); i += 4)
+		{
+		TInt v[5];
+		Mem::Copy(v, aStub.Ptr() + i, sizeof(v));
+		if (v[0] != 4 || v[1] != 12)
+			continue;
+		if (v[2] < 0 || v[3] < 0 || v[4] < 0 || (v[2] | v[3] | v[4]) == 0 || aTag.MaxLength() < 34)
+			return EFalse;                      // (0.0.0: the image does not know which release its copy is)
+		aTag.Format(_L8("v%d.%d.%d"), v[2], v[3], v[4]);
+		return ETrue;
+		}
+	return EFalse;
+	}
+
+TBool CPheGet::UpdateOfL(const TPheGetItem& aItem, const TDesC8& aInstalled)
+	{
+	if (aInstalled != KPheGetInImage)
+		return aInstalled != aItem.Tag();
+	TFileName file;
+	if (!StubFile(aItem, file))
+		return ETrue;
+	HBufC8* stub = ReadFileL(iFs, file);
+	TBuf8<40> own;
+	const TBool known = stub && StubVersion(*stub, own);
+	delete stub;
+	return !known || CompareVersions(own, aItem.Tag()) < 0;
 	}
 
 void CPheGet::RecordInstalledL(const TDesC8& aId, const TDesC8& aTag)

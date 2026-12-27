@@ -128,6 +128,22 @@ static void TestVersions()
 	CHECK(CPheGet::CompareVersions(_L8("1.10"), _L8("1.9")) > 0);                       // numbers, not text
 	}
 
+// the version the image registers a program with (a ROM stub package: type, length, content, in multiples of 4)
+static void TestStubVersion()
+	{
+	TBuf8<40> tag;
+	TInt stub[] = { 13, 48, 14, 40, 1, 4, 0x2001, 1, 2, 'x', 4, 12, 0, 10, 1, 0 };
+	TPtrC8 whole(reinterpret_cast<const TUint8*>(stub), sizeof(stub));
+	CHECK(CPheGet::StubVersion(whole, tag) && tag == _L8("v0.10.1"));
+	CHECK(CPheGet::CompareVersions(tag, _L8("v0.10.1")) == 0);
+	CHECK(CPheGet::CompareVersions(tag, _L8("v0.9.2")) > 0);         // an older index offers nothing
+	CHECK(CPheGet::CompareVersions(tag, _L8("v0.11.0")) < 0);
+	CHECK(!CPheGet::StubVersion(whole.Left(56), tag));               // cut off inside the version
+	CHECK(!CPheGet::StubVersion(KNullDesC8, tag));
+	stub[13] = stub[14] = 0;
+	CHECK(!CPheGet::StubVersion(whole, tag));                        // 0.0.0: not known
+	}
+
 static void TestValidation()
 	{
 	CHECK(CPheGet::ValidSource(_L("http://example.org/index.json")));
@@ -354,6 +370,7 @@ static TInt RunL()
 	fs.Delete(KIndexes);
 
 	TestVersions();
+	TestStubVersion();
 	TestValidation();
 	TObs obs;
 	CPheGet* get = CPheGet::NewL(obs);

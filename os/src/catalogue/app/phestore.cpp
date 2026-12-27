@@ -176,9 +176,17 @@ public:
 		{
 		if (!aItem.iRelease)
 			return EFalse;
+		return StateOf(aItem) == TPheRow::EUpdate;
+		}
+	TInt StateOf(const TPheGetItem& aItem)               // not on the device, installed, or a newer release to install
+		{
 		TBuf8<32> installed;
 		TRAPD(err, iGet->InstalledTagL(aItem, installed));
-		return err == KErrNone && installed.Length() > 0 && installed != aItem.Tag();
+		if (err != KErrNone || installed.Length() == 0)
+			return TPheRow::EFree;
+		TBool update = EFalse;
+		TRAP(err, update = iGet->UpdateOfL(aItem, installed));
+		return err == KErrNone && update ? TPheRow::EUpdate : TPheRow::EInstalled;
 		}
 	void CountUpdates()
 		{
@@ -485,12 +493,7 @@ public:
 		for (TInt r = 0; r < iBuilt && r < iVisible.Count() && r < iView->RowCount(); ++r)
 			{
 			const TPheGetItem& it = iItems[iVisible[r]];
-			TBuf8<32> installed;
-			TRAPD(err, iGet->InstalledTagL(it, installed));
-			TInt state = TPheRow::EFree;
-			if (err == KErrNone && installed.Length())
-				state = (installed == it.Tag()) ? TPheRow::EInstalled : TPheRow::EUpdate;
-			iView->UpdateRow(r, state);
+			iView->UpdateRow(r, StateOf(it));
 			}
 		iView->Redraw();
 		}
@@ -876,8 +879,6 @@ private:
 
 	void AddRowL(const TPheGetItem& aItem)
 		{
-		TBuf8<32> installed;
-		iGet->InstalledTagL(aItem, installed);
 		TBuf<96> name;
 		TBuf<160> info;
 		TBuf<48> tag;
@@ -890,9 +891,7 @@ private:
 			info.Append(_L(" - "));
 		info.Append(summary.Left(info.MaxLength() - info.Length()));
 		CnvUtfConverter::ConvertToUnicodeFromUtf8(tag, aItem.Tag().Left(40));
-		TInt state = TPheRow::EFree;
-		if (installed.Length())
-			state = (installed == aItem.Tag()) ? TPheRow::EInstalled : TPheRow::EUpdate;
+		const TInt state = StateOf(aItem);
 		// the scalable icon when the listing has one (rendered at the row's size), else the bitmap one
 		TPtrC8 svgIcon = aItem.iItem->GetStr(_L8("icon_svg_url"));
 		iView->AddRowL(name, info, tag, state, svgIcon.Length() ? svgIcon : aItem.iItem->GetStr(_L8("icon_url")));
@@ -957,11 +956,7 @@ private:
 			body->Des().Append(_L("\n\n"));
 			body->Des().Append(*home);
 			}
-		TInt state = TPheRow::EFree;
-		TBuf8<32> installed;
-		iGet->InstalledTagL(it, installed);
-		if (installed.Length())
-			state = (installed == it.Tag()) ? TPheRow::EInstalled : TPheRow::EUpdate;
+		const TInt state = StateOf(it);
 		TPtrC button = _L("Install");
 		TBool on = ETrue;
 		if (!it.iRelease)

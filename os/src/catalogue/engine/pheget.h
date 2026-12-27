@@ -114,8 +114,13 @@ public:
 	// The installed tag of an item (recorded by InstallL), or empty.
 	void InstalledTagL(const TDesC8& aId, TDes8& aTag);
 	// The same for an item, and with no record but the image carrying its group (its ROM stub, z:\system\install\<group>_stub.sis,
-	// tools/rom_stubs.py) the tag KPheGetInImage: on the device, and any release replaces it (an update).
+	// tools/rom_stubs.py) the tag KPheGetInImage: on the device, and a newer release replaces it (UpdateOfL).
 	void InstalledTagL(const TPheGetItem& aItem, TDes8& aTag);
+	// ETrue when the item's release is an update of what InstalledTagL gave for it (not empty): another tag than the
+	// recorded one; for the image's own copy a newer version than its ROM stub names (a stub without one: any release).
+	TBool UpdateOfL(const TPheGetItem& aItem, const TDesC8& aInstalled);
+	// The version of a ROM stub package (the raw SISController of makesis -s) as a tag, "v1.2.3"; EFalse = none in it.
+	static TBool StubVersion(const TDesC8& aStub, TDes8& aTag);
 	// The image's core version (device.txt "core=", YYYY.MM.DD.HHMMSS from the pdk), or empty (unknown: nothing is checked).
 	const TDesC8& Core() const { return iCore; }
 	// ETrue when the item, or a listing it requires (not yet installed), has a compatibility.min_core above Core().
@@ -169,6 +174,7 @@ private:
 	TBuf8<32> iCore;                           // device.txt core= (empty = unknown)
 	TBool iPhorepoc;                           // device.txt exists: a Phorepoc image
 	RPointerArray<CPheJson> iIndexes;
+	static TBool StubFile(const TPheGetItem& aItem, TDes& aFile);   // z:\system\install\<group>_stub.sis
 	HBufC8* iInstalledText;                    // installed.txt, read once (InstalledTagL)
 	TBool iInstalledLoaded;
 	TInt iDepth;                               // InstallL's "requires" recursion
