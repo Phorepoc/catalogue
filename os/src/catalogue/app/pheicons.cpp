@@ -13,7 +13,8 @@
 
 extern TInt PheStoreSince();
 static const TInt KSvgMax = 256 * 1024;        // an icon's SVG larger than this is not an icon
-_LIT(KIconDir, "c:\\data\\pheget\\icons\\");
+_LIT(KIconDir, "c:\\private\\e70157fa\\icons\\");
+_LIT(KOldIconDir, "c:\\data\\pheget\\icons\\");     // up to 2026-12: among the user's files, where Photos listed every icon as a picture
 static const TInt KGapMs = 10;                 // between two icons (the loader runs at low priority: a touch goes first anyway)
 static const TInt KCacheMax = 64;              // decoded icons kept
 static const TInt KMovingMs = 150;             // wait while the list moves
@@ -41,6 +42,13 @@ void CPheIconLoader::ConstructL()
 	{
 	User::LeaveIfError(iFs.Connect());
 	User::LeaveIfError(iTimer.CreateLocal());
+	iFs.CreatePrivatePath(EDriveC);
+	if (BaflUtils::PathExists(iFs, KOldIconDir) && iFs.Rename(KOldIconDir, KIconDir) != KErrNone)
+		{
+		CFileMan* const files = CFileMan::NewL(iFs);
+		files->RmDir(KOldIconDir);
+		delete files;
+		}
 	iFs.MkDirAll(KIconDir);
 	iJob = CPheJob::NewL(*this);
 	CActiveScheduler::Add(this);

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // pheicons.h -- OURS: Catalogue's lazy icon loader. One icon at a time, never while the list is moving: the nearest
-// visible row that has no icon yet is fetched into the persistent cache (c:\data\pheget\icons\<hash>.png), decoded
+// visible row that has no icon yet is fetched into the persistent cache (c:\private\e70157fa\icons\<hash>.png), decoded
 // asynchronously and scaled to the row's icon size. The next start finds every icon in the cache and needs no network.
 #ifndef PHEICONS_H
 #define PHEICONS_H
