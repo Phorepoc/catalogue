@@ -15,6 +15,11 @@ static const TRgb KShotDot(0x70, 0x70, 0x70);
 void CPheCatalogueView::ClearShots()
 	{
 	CloseShot();
+	delete iPageIcon;
+	delete iPageMask;
+	iPageIcon = NULL;
+	iPageMask = NULL;
+	iPageIconState = TPheRow::ENone;
 	for (TInt i = 0; i < iShots.Count(); ++i)
 		{
 		delete iShots[i]->iUrl;
@@ -51,7 +56,7 @@ void CPheCatalogueView::AddShotL(const TDesC8& aUrl)
 
 TInt CPheCatalogueView::GenerationOf(TInt aRow) const
 	{
-	return aRow == KFullRow ? iFullGeneration : aRow >= KShotRow ? iShotGeneration : iGeneration;
+	return aRow == KFullRow ? iFullGeneration : aRow >= KPageIcon ? iShotGeneration : iGeneration;
 	}
 
 // still wanted: the row, or the picture, that was asked for is there
@@ -61,6 +66,8 @@ TBool CPheCatalogueView::Wants(TInt aRow, TInt aGeneration) const
 		return EFalse;
 	if (aRow == KFullRow)
 		return iShotOpen >= 0 && iShotOpen < iShots.Count();
+	if (aRow == KPageIcon)
+		return iMode == EDetails && iDetailRow >= 0 && iDetailRow < iRows.Count();
 	return aRow >= KShotRow ? aRow - KShotRow < iShots.Count() : aRow < iRows.Count();
 	}
 
@@ -68,6 +75,8 @@ const TDesC8& CPheCatalogueView::RowIconUrl(TInt aRow) const
 	{
 	if (aRow == KFullRow)
 		return *iShots[iShotOpen]->iUrl;
+	if (aRow == KPageIcon)
+		return *iRows[iDetailRow]->iIconUrl;
 	return aRow >= KShotRow ? *iShots[aRow - KShotRow]->iUrl : *iRows[aRow]->iIconUrl;
 	}
 
@@ -75,6 +84,8 @@ TInt CPheCatalogueView::PickShot() const
 	{
 	if (iShotOpen >= 0 && iFullState == TPheRow::ENone)
 		return KFullRow;
+	if (iPageIconState == TPheRow::ENone && iDetailRow >= 0 && iDetailRow < iRows.Count() && iRows[iDetailRow]->iIconUrl->Length())
+		return KPageIcon;
 	for (TInt i = 0; i < iShots.Count(); ++i)
 		if (iShots[i]->iState == TPheRow::ENone)
 			return KShotRow + i;

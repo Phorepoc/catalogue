@@ -124,7 +124,8 @@ public:
 	// ---- icons (the loader's side)
 	TBool Moving() const;
 	TInt PickIconRow() const;                       // the nearest row that wants an icon, or -1
-	enum { KShotRow = 0x10000, KFullRow = 0x20000 };   // "rows" of the loader: a picture of the strip, the large one
+	enum { KPageIcon = 0xf000, KShotRow = 0x10000, KFullRow = 0x20000 };   // "rows" of the loader: the icon of the open
+	                                                // page, a picture of its strip, the large one
 	static TBool IsShot(TInt aRow) { return aRow >= KShotRow; }
 	TInt GenerationOf(TInt aRow) const;
 	TBool Wants(TInt aRow, TInt aGeneration) const;
@@ -134,7 +135,7 @@ public:
 	void SetIcon(TInt aRow, CFbsBitmap* aIcon, CFbsBitmap* aMask);   // takes ownership
 	void MarkIcon(TInt aRow, TInt aState);
 	void EvictFarIcons();
-	TSize IconSize() const { return TSize(iIconPx, iIconPx); }
+	TSize IconSize(TInt aRow) const { const TInt px = aRow == KPageIcon ? Sc(96) : iIconPx; return TSize(px, px); }
 
 private:
 	CPheCatalogueView(MPheCatalogueUi& aUi) : iUi(aUi) {}
@@ -307,6 +308,9 @@ private:
 	TBool iDOpen, iDRemove;     // the Open button / the bin are shown
 	TRect iDOpenRect, iDRemoveRect;
 	TInt iDExtraDown;           // 1 = Open, 2 = the bin under the finger, 0 = none
+	CFbsBitmap* iPageIcon;      // the open page's icon at its size there
+	CFbsBitmap* iPageMask;
+	TInt iPageIconState;        // TPheRow::TIcon
 	RPointerArray<TPheShot> iShots;
 	TInt iShotGeneration, iFullGeneration;
 	TRect iShotRect;            // where the strip is on the screen (empty: no strip)

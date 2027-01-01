@@ -717,6 +717,17 @@ TInt CPheCatalogueView::PickIconRow() const
 
 void CPheCatalogueView::SetIcon(TInt aRow, CFbsBitmap* aIcon, CFbsBitmap* aMask)
 	{
+	if (aRow == KPageIcon)
+		{
+		delete iPageIcon;
+		delete iPageMask;
+		iPageIcon = aIcon;
+		iPageMask = aMask;
+		iPageIconState = TPheRow::EReady;
+		if (iMode == EDetails && !Moving())
+			Redraw();
+		return;
+		}
 	if (aRow < 0 || aRow >= iRows.Count())
 		{
 		delete aIcon;
@@ -738,6 +749,8 @@ void CPheCatalogueView::MarkIcon(TInt aRow, TInt aState)
 	{
 	if (IsShot(aRow))
 		MarkShot(aRow, aState);
+	else if (aRow == KPageIcon)
+		iPageIconState = aState;
 	else if (aRow >= 0 && aRow < iRows.Count())
 		iRows[aRow]->iIconState = aState;
 	}
@@ -1444,7 +1457,14 @@ void CPheCatalogueView::RenderDetails()
 	// item header block: icon + meta lines
 	TInt icon = Sc(96);
 	TInt ix = iMargin, iy = y + Sc(8);
-	if (iDetailRow >= 0 && iDetailRow < iRows.Count() && iRows[iDetailRow]->iIcon)
+	if (iPageIcon)
+		{
+		if (iPageMask)
+			iFrameGc->BitBltMasked(TPoint(ix, iy), iPageIcon, TRect(iPageIcon->SizeInPixels()), iPageMask, EFalse);
+		else
+			iFrameGc->BitBlt(TPoint(ix, iy), iPageIcon);
+		}
+	else if (iDetailRow >= 0 && iDetailRow < iRows.Count() && iRows[iDetailRow]->iIcon)   // the list's, until its own is there
 		{
 		TPheRow& r = *iRows[iDetailRow];
 		TRect dest(TPoint(ix, iy), TSize(icon, icon));

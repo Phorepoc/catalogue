@@ -205,7 +205,7 @@ namespace
 // UseDom with the target bitmaps, aspect ratio kept and centred, view box, Start)
 void CPheIconLoader::RenderSvgL(const TDesC& aPath)
 	{
-	const TSize target = iView.IconSize();
+	const TSize target = iView.IconSize(iRow);
 	RFile f;
 	User::LeaveIfError(f.Open(iFs, aPath, EFileRead | EFileShareReadersOnly));
 	CleanupClosePushL(f);
@@ -247,7 +247,8 @@ void CPheIconLoader::RenderSvgL(const TDesC& aPath)
 	CleanupStack::PopAndDestroy(2, dummy);              // engine, dummy
 	CleanupStack::Pop(2, icon);                         // mask, icon
 	CleanupStack::PopAndDestroy(2, &f);                 // buf, f
-	Remember(iView.RowIconUrl(iRow), icon, mask);
+	if (iRow < CPheCatalogueView::KPageIcon)
+		Remember(iView.RowIconUrl(iRow), icon, mask);
 	iView.SetIcon(iRow, icon, mask);
 	++iDone;
 	if (iDone <= 3 || iDone == 12)
@@ -297,7 +298,7 @@ void CPheIconLoader::RunL()
 		iState = EIdle;
 		return;                                         // nothing to do until the next Kick
 		}
-	if (!CPheCatalogueView::IsShot(row) && FromCache(row))
+	if (row < CPheCatalogueView::KPageIcon && FromCache(row))
 		{
 		Schedule(0);
 		return;
@@ -491,7 +492,7 @@ void CPheIconLoader::FinishShotL()
 // scale the decoded picture (and its mask) to the row's icon size
 void CPheIconLoader::FinishDecodeL()
 	{
-	TSize target = iView.IconSize();
+	TSize target = iView.IconSize(iRow);
 	TRect srcRect(iSrc->SizeInPixels());
 	CFbsBitmap* icon = new (ELeave) CFbsBitmap;
 	CleanupStack::PushL(icon);
@@ -521,7 +522,8 @@ void CPheIconLoader::FinishDecodeL()
 		CleanupStack::Pop(mask);
 		}
 	CleanupStack::Pop(icon);
-	Remember(iView.RowIconUrl(iRow), icon, mask);
+	if (iRow < CPheCatalogueView::KPageIcon)
+		Remember(iView.RowIconUrl(iRow), icon, mask);
 	iView.SetIcon(iRow, icon, mask);
 	++iDone;
 	if (iDone <= 3 || iDone == 12)
