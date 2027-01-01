@@ -66,6 +66,15 @@ public:
 	CFbsBitmap* iMask;
 	};
 
+// One picture of an app's page.
+class TPheShot
+	{
+public:
+	HBufC8* iUrl;
+	TInt iState;                // TPheRow::TIcon
+	CFbsBitmap* iPicture;       // at the strip's height
+	};
+
 class CPheCatalogueView : public CCoeControl
 	{
 public:
@@ -95,6 +104,9 @@ public:
 	void SetDetailsStatus(const TDesC& aStatus, TBool aError, TInt aProgress);   // aProgress -1 = no bar, else 0..1000
 	void SetDetailsButton(const TDesC& aButton, TBool aEnabled);
 	void SetDetailsExtras(TBool aOpen, TBool aRemove);   // the Open button and the bin under the main button
+	void ClearShots();                              // the page's pictures: cleared, then added, before ShowDetailsL
+	void AddShotL(const TDesC8& aUrl);
+	TBool CloseShot();                              // back from a picture over the whole view (EFalse: none was open)
 	void SetUpdateCount(TInt aCount);               // the Updates tab's badge (shown above 0)
 	enum { KProgressBusy = -2 };                    // SetDetailsStatus: an indeterminate (moving) bar
 	void ShowList();
@@ -112,7 +124,13 @@ public:
 	// ---- icons (the loader's side)
 	TBool Moving() const;
 	TInt PickIconRow() const;                       // the nearest row that wants an icon, or -1
-	const TDesC8& RowIconUrl(TInt aRow) const { return *iRows[aRow]->iIconUrl; }
+	enum { KShotRow = 0x10000, KFullRow = 0x20000 };   // "rows" of the loader: a picture of the strip, the large one
+	static TBool IsShot(TInt aRow) { return aRow >= KShotRow; }
+	TInt GenerationOf(TInt aRow) const;
+	TBool Wants(TInt aRow, TInt aGeneration) const;
+	TSize ShotSize(TInt aRow, const TSize& aSource) const;
+	void SetShot(TInt aRow, CFbsBitmap* aPicture);  // takes ownership
+	const TDesC8& RowIconUrl(TInt aRow) const;
 	void SetIcon(TInt aRow, CFbsBitmap* aIcon, CFbsBitmap* aMask);   // takes ownership
 	void MarkIcon(TInt aRow, TInt aState);
 	void EvictFarIcons();
@@ -164,6 +182,21 @@ private:
 	void DrawButton(const TRect& aRect, const TDesC& aLabel, TBool aEnabled);
 	void DrawProgress(const TRect& aRect, TInt aPermille);
 	void DrawBin(const TRect& aRect, TBool aPressed);
+	// the pictures (pheshots.cpp)
+	void DrawShots(TInt& aY);
+	void RenderShot();
+	TInt ShotHeight() const;
+	TInt ShotWidth(TInt aIndex) const;
+	TInt ShotLeft(TInt aIndex) const;
+	TInt ShotAt(const TPoint& aPos) const;
+	void ScrollShots(TInt aX);
+	void SelectShot(TInt aStep);
+	TBool TickShots(TInt aMs);
+	void OpenShot(TInt aIndex);
+	void StepShot(TInt aStep);
+	void ShotPointer(const TPointerEvent& aEvent);
+	TInt PickShot() const;
+	void MarkShot(TInt aRow, TInt aState);
 	void DrawBadge(const TPoint& aCentre, TInt aCount);
 	void DrawEmpty(const TDesC& aMessage, TBool aError, TBool aButton);
 	TInt WrappedLines(const TDesC& aText, const CFont& aFont, TInt aWidth) const;
@@ -274,6 +307,19 @@ private:
 	TBool iDOpen, iDRemove;     // the Open button / the bin are shown
 	TRect iDOpenRect, iDRemoveRect;
 	TInt iDExtraDown;           // 1 = Open, 2 = the bin under the finger, 0 = none
+	RPointerArray<TPheShot> iShots;
+	TInt iShotGeneration, iFullGeneration;
+	TRect iShotRect;            // where the strip is on the screen (empty: no strip)
+	TInt iShotW;                // the strip's whole width
+	TInt iShotX;                // how far it is moved
+	TReal iShotXF, iShotVel;
+	TInt iShotDownX;
+	TBool iShotDrag;            // the finger moves the strip, not the page
+	TInt iShotPress, iShotSel;  // the picture under the finger / chosen by keys, or -1
+	TInt iShotOpen;             // the picture over the whole view, or -1
+	TBool iShotDown;
+	CFbsBitmap* iFullShot;
+	TInt iFullState;
 	TRect iRetryRect;
 	TBool iRetryDown;
 	};

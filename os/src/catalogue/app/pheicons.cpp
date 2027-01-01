@@ -14,6 +14,7 @@
 extern TInt PheStoreSince();
 static const TInt KSvgMax = 256 * 1024;        // an icon's SVG larger than this is not an icon
 _LIT(KIconDir, "c:\\private\\e70157fa\\icons\\");
+_LIT(KShotDir, "c:\\private\\e70157fa\\pictures\\");   // the pictures of the pages opened in this run: emptied at the start
 _LIT(KOldIconDir, "c:\\data\\pheget\\icons\\");     // up to 2026-12: among the user's files, where Photos listed every icon as a picture
 static const TInt KGapMs = 10;                 // between two icons (the loader runs at low priority: a touch goes first anyway)
 static const TInt KCacheMax = 64;              // decoded icons kept
@@ -50,6 +51,12 @@ void CPheIconLoader::ConstructL()
 		delete files;
 		}
 	iFs.MkDirAll(KIconDir);
+	iFs.MkDirAll(KShotDir);
+	CFileMan* const pictures = CFileMan::NewL(iFs);
+	TFileName all(KShotDir);
+	all.Append(_L("*"));
+	pictures->Delete(all);
+	delete pictures;
 	iJob = CPheJob::NewL(*this);
 	CActiveScheduler::Add(this);
 	}
@@ -165,13 +172,13 @@ void CPheIconLoader::Remember(const TDesC8& aUrl, const CFbsBitmap* aIcon, const
 	}
 
 // the cache file of an icon: a hash of its URL
-void CPheIconLoader::CachePath(const TDesC8& aUrl, TDes& aPath)
+void CPheIconLoader::CachePath(const TDesC8& aUrl, TDes& aPath, TBool aShot)
 	{
 	TUint32 h = Hash(aUrl);
-	aPath = KIconDir;
+	aPath = aShot ? KShotDir() : KIconDir();
 	aPath.AppendNumFixedWidth(h, EHex, 8);
 	const TInt n = aUrl.Length();
-	aPath.Append(n >= 4 && aUrl.Mid(n - 4).CompareF(_L8(".svg")) == 0 ? _L(".svg") : _L(".png"));
+	aPath.Append(!aShot && n >= 4 && aUrl.Mid(n - 4).CompareF(_L8(".svg")) == 0 ? _L(".svg") : _L(".png"));
 	}
 
 namespace
@@ -255,18 +262,18 @@ void CPheIconLoader::RunL()
 		TInt row = iRow;
 		TInt gen = iGeneration;
 		iState = EIdle;
-		if (gen == iView.Generation() && row >= 0 && row < iView.RowCount())
+		if (iView.Wants(row, gen))
 			{
 			if (err == KErrNone)
 				{
-				TRAPD(e, FinishDecodeL());
+				TRAPD(e, CPheCatalogueView::IsShot(row) ? FinishShotL() : FinishDecodeL());
 				if (e != KErrNone)
 					iView.MarkIcon(row, TPheRow::EFailed);
 				}
 			else
 				{
 				TFileName path;
-				CachePath(iView.RowIconUrl(row), path);
+				CachePath(iView.RowIconUrl(row), path, CPheCatalogueView::IsShot(row));
 				iFs.Delete(path);                       // a corrupt download must not stick
 				iView.MarkIcon(row, TPheRow::EFailed);
 				}
@@ -290,20 +297,20 @@ void CPheIconLoader::RunL()
 		iState = EIdle;
 		return;                                         // nothing to do until the next Kick
 		}
-	if (FromCache(row))
+	if (!CPheCatalogueView::IsShot(row) && FromCache(row))
 		{
 		Schedule(0);
 		return;
 		}
 	iRow = row;
 	iTries = 0;
-	iGeneration = iView.Generation();
+	iGeneration = iView.GenerationOf(row);
 	if (iDone < 3 || iDone == 12)
 		RDebug::Printf("PH: [phestore] icon: row %d picked (%d done) at %d ms", row, iDone, PheStoreSince());
 	iView.MarkIcon(row, TPheRow::ELoading);
 	TBuf8<256> url(iView.RowIconUrl(row).Left(256));
 	TFileName path;
-	CachePath(url, path);
+	CachePath(url, path, CPheCatalogueView::IsShot(row));
 	if (!BaflUtils::FileExists(iFs, path))
 		{
 		if (IsUrl(url) && iNetDown)
@@ -360,7 +367,7 @@ void CPheIconLoader::JobDone(TInt /*aId*/, TInt aResult)
 		return;
 	iState = EBusy;
 	TInt row = iRow;
-	if (iGeneration != iView.Generation() || row < 0 || row >= iView.RowCount())
+	if (!iView.Wants(row, iGeneration))
 		{
 		Schedule(KGapMs);
 		return;
@@ -406,6 +413,79 @@ void CPheIconLoader::StartDecodeL(const TDesC& aPath)
 		iDecoder->Convert(&iStatus, *iSrc, 0);
 	iState = EDecode;
 	SetActive();
+	}
+
+// a smaller copy in which every pixel is the average of those it stands for
+static void ShrinkL(const CFbsBitmap& aFrom, CFbsBitmap& aTo)
+	{
+	const TSize from = aFrom.SizeInPixels();
+	const TSize to = aTo.SizeInPixels();
+	TUint32* const line = new (ELeave) TUint32[from.iWidth + to.iWidth * 4];
+	CleanupArrayDeletePushL(line);
+	TUint32* const sum = line + from.iWidth;        // blue, green, red, count of each pixel of the row being made
+	TPtr8 in(reinterpret_cast<TUint8*>(line), from.iWidth * 4, from.iWidth * 4);
+	for (TInt y = 0; y < to.iHeight; ++y)
+		{
+		const TInt top = y * from.iHeight / to.iHeight;
+		const TInt bottom = Max(top + 1, (y + 1) * from.iHeight / to.iHeight);
+		Mem::FillZ(sum, to.iWidth * 4 * sizeof(TUint32));
+		for (TInt sy = top; sy < bottom; ++sy)
+			{
+			aFrom.GetScanLine(in, TPoint(0, sy), from.iWidth, EColor16MU);
+			for (TInt x = 0; x < to.iWidth; ++x)
+				{
+				const TInt left = x * from.iWidth / to.iWidth;
+				const TInt right = Max(left + 1, (x + 1) * from.iWidth / to.iWidth);
+				TUint32* const s = sum + x * 4;
+				for (TInt sx = left; sx < right; ++sx)
+					{
+					const TUint32 p = line[sx];
+					s[0] += p & 0xff;
+					s[1] += (p >> 8) & 0xff;
+					s[2] += (p >> 16) & 0xff;
+					++s[3];
+					}
+				}
+			}
+		for (TInt x = 0; x < to.iWidth; ++x)
+			{
+			const TUint32* const s = sum + x * 4;
+			const TUint32 n = s[3];
+			sum[x] = 0xff000000u | ((s[2] + n / 2) / n) << 16 | ((s[1] + n / 2) / n) << 8 | (s[0] + n / 2) / n;
+			}
+		TPtr8 out(reinterpret_cast<TUint8*>(sum), to.iWidth * 4, to.iWidth * 4);
+		aTo.SetScanLine(out, y);
+		}
+	CleanupStack::PopAndDestroy(line);
+	}
+
+void CPheIconLoader::FinishShotL()
+	{
+	const TSize size = iView.ShotSize(iRow, iSrc->SizeInPixels());
+	CFbsBitmap* picture = iSrc;
+	if (size != iSrc->SizeInPixels())
+		{
+		picture = new (ELeave) CFbsBitmap;
+		CleanupStack::PushL(picture);
+		User::LeaveIfError(picture->Create(size, EColor16MU));
+		if (size.iWidth <= iSrc->SizeInPixels().iWidth && size.iHeight <= iSrc->SizeInPixels().iHeight)
+			ShrinkL(*iSrc, *picture);
+		else
+			{
+			CFbsBitmapDevice* dev = CFbsBitmapDevice::NewL(picture);
+			CleanupStack::PushL(dev);
+			CFbsBitGc* gc = NULL;
+			User::LeaveIfError(dev->CreateContext(gc));
+			gc->DrawBitmap(TRect(size), iSrc);
+			delete gc;
+			CleanupStack::PopAndDestroy(dev);
+			}
+		CleanupStack::Pop(picture);
+		}
+	else
+		iSrc = NULL;
+	iView.SetShot(iRow, picture);
+	RDebug::Printf("PH: [phestore] picture %x: %dx%d at %d ms", iRow, size.iWidth, size.iHeight, PheStoreSince());
 	}
 
 // scale the decoded picture (and its mask) to the row's icon size

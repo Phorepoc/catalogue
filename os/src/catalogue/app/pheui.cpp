@@ -62,6 +62,9 @@ void CPheCatalogueView::ConstructL(const TRect& aRect)
 	iSel = -1;
 	iPressRow = -1;
 	iDetailRow = -1;
+	iShotOpen = -1;
+	iShotSel = -1;
+	iShotPress = -1;
 	iDProgress = -1;
 	iMode = EList;
 	iLoad = ELoading;
@@ -86,6 +89,8 @@ CPheCatalogueView::~CPheCatalogueView()
 	delete iWelcomeSub;
 	ClearRows();
 	iRows.Close();
+	ClearShots();
+	iShots.Close();
 	ClearSources();
 	iSrc.Close();
 	delete iSrcTitle;
@@ -547,6 +552,7 @@ void CPheCatalogueView::SetDetailsButton(const TDesC& aButton, TBool aEnabled)
 
 void CPheCatalogueView::ShowList()
 	{
+	ClearShots();
 	iMode = EList;
 	iFling = EFalse;
 	iOffset = iListOffset;
@@ -682,11 +688,13 @@ void CPheCatalogueView::EnsureVisible(TInt aRow)
 
 TBool CPheCatalogueView::Moving() const
 	{
-	return iFling || (iDown && iDragging);
+	return iFling || iShotVel != 0 || (iDown && (iDragging || iShotDrag));
 	}
 
 TInt CPheCatalogueView::PickIconRow() const
 	{
+	if (iMode == EDetails)
+		return PickShot();
 	if (iMode != EList || iRows.Count() == 0 || iRowH <= 0)
 		return -1;
 	TInt viewH = ViewH() - iHeaderH;
@@ -728,7 +736,9 @@ void CPheCatalogueView::SetIcon(TInt aRow, CFbsBitmap* aIcon, CFbsBitmap* aMask)
 
 void CPheCatalogueView::MarkIcon(TInt aRow, TInt aState)
 	{
-	if (aRow >= 0 && aRow < iRows.Count())
+	if (IsShot(aRow))
+		MarkShot(aRow, aState);
+	else if (aRow >= 0 && aRow < iRows.Count())
 		iRows[aRow]->iIconState = aState;
 	}
 
@@ -880,13 +890,17 @@ void CPheCatalogueView::Render()
 	iFrameGc->SetPenStyle(CGraphicsContext::ESolidPen);
 	iFrameGc->Clear();
 	iFrameGc->SetBrushStyle(CGraphicsContext::ENullBrush);
-	if (iMode == EDetails)
+	const TBool picture = iMode == EDetails && iShotOpen >= 0 && iShotOpen < iShots.Count();
+	if (picture)
+		RenderShot();
+	else if (iMode == EDetails)
 		RenderDetails();
 	else if (iMode == ESources)
 		RenderSources();
 	else
 		RenderList();
-	DrawBar();
+	if (!picture)
+		DrawBar();
 	if (iShownGc)
 		iShownGc->BitBlt(TPoint(0, 0), iFrame);		// only finished frames reach the screen (iShown)
 	}
@@ -1502,6 +1516,7 @@ void CPheCatalogueView::RenderDetails()
 	iFrameGc->SetPenColor(KDivider);
 	iFrameGc->DrawLine(TPoint(0, y), TPoint(w, y));
 	y += Sc(12);
+	DrawShots(y);
 	// the description: wrapped, only the visible lines are drawn
 	if (iDBody)
 		{
@@ -1644,6 +1659,11 @@ void CPheCatalogueView::Tick()
 			dirty = ETrue;
 			}
 		}
+	if (!iDown && TickShots(dt))
+		{
+		dirty = ETrue;
+		keep = ETrue;
+		}
 	if (iFlash && now >= iFlashUntil)
 		{
 		iFlash = EFalse;
@@ -1688,7 +1708,7 @@ void CPheCatalogueView::PointerDown(const TPoint& aPos)
 	iDown = ETrue;
 	iDragging = EFalse;
 	iShowPressed = EFalse;
-	iCaught = iFling;
+	iCaught = iFling || iShotVel != 0;
 	iFling = EFalse;
 	iDownPos = aPos;
 	iLastPos = aPos;
@@ -1702,6 +1722,11 @@ void CPheCatalogueView::PointerDown(const TPoint& aPos)
 	iSampleCount = 1;
 	iRetryDown = iRetryRect.Contains(aPos);
 	iDButtonDown = (iMode == EDetails && iDButtonOn && iDButtonRect.Contains(aPos));
+	iShotVel = 0;
+	iShotDrag = EFalse;
+	iShotDownX = iShotX;
+	iShotSel = -1;
+	iShotPress = iMode == EDetails ? ShotAt(aPos) : -1;
 	iDExtraDown = 0;
 	if (iMode == EDetails && iDOpen && iDOpenRect.Contains(aPos))
 		iDExtraDown = 1;
@@ -1726,9 +1751,17 @@ void CPheCatalogueView::PointerDrag(const TPoint& aPos)
 	if (!iDown)
 		return;
 	TInt dy = aPos.iY - iDownPos.iY;
-	if (!iDragging && Abs(dy) > Sc(10))
+	TInt dx = aPos.iX - iDownPos.iX;
+	if (!iDragging && !iShotDrag && iMode == EDetails && iShotRect.Contains(iDownPos) && Abs(dx) > Sc(10) && Abs(dx) > Abs(dy))
+		{
+		iShotDrag = ETrue;                          // sideways on the strip: it moves, the page stays
+		iShotPress = -1;
+		iSampleCount = 0;
+		}
+	if (!iDragging && !iShotDrag && Abs(dy) > Sc(10))
 		{
 		iDragging = ETrue;
+		iShotPress = -1;
 		iShowPressed = EFalse;
 		iPressRow = -1;
 		iDButtonDown = EFalse;
@@ -1739,10 +1772,13 @@ void CPheCatalogueView::PointerDrag(const TPoint& aPos)
 			Redraw();
 			}
 		}
-	if (iDragging)
+	if (iDragging || iShotDrag)
 		{
-		TInt oldOff = iOffset;
-		ScrollTo(iDownOffset - dy);
+		TInt oldOff = iShotDrag ? iShotX : iOffset;
+		if (iShotDrag)
+			ScrollShots(iShotDownX - dx);
+		else
+			ScrollTo(iDownOffset - dy);
 		TInt now = NowMs();
 		if (iSampleCount == 8)
 			{
@@ -1754,9 +1790,9 @@ void CPheCatalogueView::PointerDrag(const TPoint& aPos)
 			--iSampleCount;
 			}
 		iSamples[iSampleCount][0] = now;
-		iSamples[iSampleCount][1] = aPos.iY;
+		iSamples[iSampleCount][1] = iShotDrag ? aPos.iX : aPos.iY;
 		++iSampleCount;
-		if (iOffset != oldOff)
+		if ((iShotDrag ? iShotX : iOffset) != oldOff)
 			Redraw();
 		}
 	iLastPos = aPos;
@@ -1776,8 +1812,12 @@ void CPheCatalogueView::PointerUp(const TPoint& aPos)
 	if (!iDown)
 		return;
 	iDown = EFalse;
-	TBool wasDragging = iDragging;
+	const TBool strip = iShotDrag;
+	const TInt shot = iShotPress;
+	TBool wasDragging = iDragging || strip;
 	iDragging = EFalse;
+	iShotDrag = EFalse;
+	iShotPress = -1;
 	if (wasDragging)
 		{
 		// the speed over the last ~100 ms of the touch
@@ -1796,7 +1836,13 @@ void CPheCatalogueView::PointerUp(const TPoint& aPos)
 			if (iVelocity < -cap) iVelocity = -cap;
 			if (iVelocity > TReal(Sc(60)) || iVelocity < -TReal(Sc(60)))
 				{
-				iFling = ETrue;
+				if (strip)
+					{
+					iShotVel = iVelocity;
+					iShotXF = iShotX;
+					}
+				else
+					iFling = ETrue;
 				iOffsetF = iOffset;
 				StartTicking();
 				return;
@@ -1857,6 +1903,11 @@ void CPheCatalogueView::PointerUp(const TPoint& aPos)
 			iUi.UiAction(iDetailRow);
 			return;
 			}
+		if (shot >= 0 && !caught && ShotAt(aPos) == shot)
+			{
+			OpenShot(shot);
+			return;
+			}
 		TInt extra = iDExtraDown;
 		iDExtraDown = 0;
 		if (extra == 1 && iDOpen && iDOpenRect.Contains(aPos))
@@ -1886,6 +1937,11 @@ void CPheCatalogueView::PointerUp(const TPoint& aPos)
 
 void CPheCatalogueView::HandlePointerEventL(const TPointerEvent& aEvent)
 	{
+	if (iShotOpen >= 0)                             // a picture over the whole view
+		{
+		ShotPointer(aEvent);
+		return;
+		}
 	switch (aEvent.iType)
 		{
 	case TPointerEvent::EButton1Down:
@@ -1915,7 +1971,10 @@ TKeyResponse CPheCatalogueView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode
 	case EKeyDevice1:                               // right softkey / back
 	case EKeyBackspace:
 	case EKeyEscape:
-		BarAction(0);
+		if (CloseShot())
+			Redraw();
+		else
+			BarAction(0);
 		return EKeyWasConsumed;
 	default:
 		break;
@@ -1956,6 +2015,28 @@ TKeyResponse CPheCatalogueView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode
 		}
 	if (iMode == EDetails)
 		{
+		if (iShotOpen >= 0)
+			{
+			if (code == EKeyLeftArrow || code == EKeyRightArrow)
+				StepShot(code == EKeyLeftArrow ? -1 : 1);
+			else if (code == EKeyEnter || code == EKeyDevice3)
+				{
+				CloseShot();
+				Redraw();
+				}
+			return EKeyWasConsumed;
+			}
+		if ((code == EKeyLeftArrow || code == EKeyRightArrow) && !iShotRect.IsEmpty())
+			{
+			SelectShot(code == EKeyLeftArrow ? -1 : 1);
+			return EKeyWasConsumed;
+			}
+		if ((code == EKeyEnter || code == EKeyDevice3) && iShotSel >= 0)
+			{
+			OpenShot(iShotSel);
+			return EKeyWasConsumed;
+			}
+		iShotSel = -1;
 		switch (code)
 			{
 		case EKeyUpArrow:

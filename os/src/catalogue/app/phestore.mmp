@@ -13,7 +13,7 @@ VENDORID		0
 EPOCHEAPSIZE	0x10000 0x1000000
 
 SOURCEPATH		.
-SOURCE			phestore.cpp pheui.cpp pheicons.cpp pheworker.cpp
+SOURCE			phestore.cpp pheui.cpp pheshots.cpp pheicons.cpp pheworker.cpp
 SOURCEPATH		../engine
 SOURCE			pheget_engine.cpp phejson.cpp
 

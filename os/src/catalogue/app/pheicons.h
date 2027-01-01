@@ -34,7 +34,8 @@ private:
 	void RenderSvgL(const TDesC& aPath);           // an SVG icon: rendered at the row's size (synchronous, small)
 	void FinishDecodeL();
 	void Drop();
-	static void CachePath(const TDesC8& aUrl, TDes& aPath);
+	static void CachePath(const TDesC8& aUrl, TDes& aPath, TBool aShot);
+	void FinishShotL();                            // a picture of an app's page: scaled smoothly to the size the view asks
 
 	enum TState { EIdle, EWait, EBusy, EFetch, EDecode };
 	CPheCatalogueView& iView;

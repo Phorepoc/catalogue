@@ -105,7 +105,7 @@ PHOREPOC_ARCH=arm PHOREPOC_PDK=<pdk> PHOREPOC_BUILD=<build> bash recipes/sis.sh 
 
 ## What's in here
 
-- `os/src/catalogue/app/` is the app: the views (`pheui`), the icons (`pheicons`), the worker thread, the resources and
+- `os/src/catalogue/app/` is the app: the views (`pheui`, `pheshots`), the icons (`pheicons`), the worker thread, the resources and
   the launcher icon in `data/`.
 - `os/src/catalogue/engine/` is the download engine: indexes, downloads, SHA-256, the silent install, and a small JSON
   reader. `pheget.cpp` wraps it as a command line.

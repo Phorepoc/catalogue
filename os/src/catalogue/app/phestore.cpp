@@ -454,6 +454,11 @@ public:
 		}
 	void UiBack()
 		{
+		if (iView->CloseShot())                        // a picture over the whole view: back to the page it belongs to
+			{
+			iView->Redraw();
+			return;
+			}
 		if (iView->Mode() == CPheCatalogueView::ESources && iVersionsOpen)
 			{
 			CloseVersions();
@@ -905,6 +910,7 @@ private:
 			aOut.Format(_L("%d KB"), TInt((aBytes + 1023) / 1024));
 		}
 
+	enum { KMaxShots = 12 };                           // pictures of a page
 	void OpenDetailsL(TInt aRow)
 		{
 		if (aRow < 0 || aRow >= iVisible.Count() || iBusy)
@@ -976,7 +982,13 @@ private:
 			}
 		else if (state == TPheRow::EUpdate)
 			button.Set(_L("Update"));
+		iView->ClearShots();
+		const CPheJson* shots = j.Get(_L8("screenshot_urls"));
+		for (TInt i = 0; shots && shots->Type() == CPheJson::EArray && i < shots->Count() && i < KMaxShots; ++i)
+			if (shots->At(i).Type() == CPheJson::EString && shots->At(i).Str().Length())
+				iView->AddShotL(shots->At(i).Str());
 		iView->ShowDetailsL(aRow, name, meta, *body, button, on);
+		iLoader->Kick();
 		SetExtras(it);
 		CleanupStack::PopAndDestroy(3, desc);
 		Cba()->SetCommandSetL(R_PHESTORE_CBA_DETAILS);
