@@ -14,4 +14,4 @@ MW_LAYER_SYSTEMINCLUDE
 USERINCLUDE		.
 SOURCEPATH		.
 SOURCE			pheget.cpp pheget_engine.cpp phejson.cpp
-LIBRARY			euser.lib efsrv.lib bafl.lib esock.lib http.lib inetprotutil.lib hash.lib swinstcli.lib
+LIBRARY			euser.lib efsrv.lib bafl.lib esock.lib http.lib inetprotutil.lib hash.lib swinstcli.lib sisregistryclient.lib

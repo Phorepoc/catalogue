@@ -10,6 +10,7 @@
 #define PHEGET_H
 
 #include <e32base.h>
+#include <swi/sisregistrysession.h>
 #include <f32file.h>
 #include <es_sock.h>
 #include <badesca.h>
@@ -115,6 +116,8 @@ public:
 	void InstalledTagL(const TDesC8& aId, TDes8& aTag);
 	// The same for an item, and with no record but the image carrying its group (its ROM stub, z:\system\install\<group>_stub.sis,
 	// tools/rom_stubs.py) the tag KPheGetInImage: on the device, and a newer release replaces it (UpdateOfL).
+	// A package that was not installed from here is found in the system's registry by the UID the index names (its version as
+	// the tag); one that was, and has been removed elsewhere since, is not installed.
 	void InstalledTagL(const TPheGetItem& aItem, TDes8& aTag);
 	// ETrue when the item's release is an update of what InstalledTagL gave for it (not empty): another tag than the
 	// recorded one; for the image's own copy a newer version than its ROM stub names (a stub without one: any release).
@@ -174,6 +177,13 @@ private:
 	TBuf8<32> iCore;                           // device.txt core= (empty = unknown)
 	TBool iPhorepoc;                           // device.txt exists: a Phorepoc image
 	RPointerArray<CPheJson> iIndexes;
+	// what the system's package registry says of a package UID: KErrNone + the version, KErrNotFound, or another error
+	TInt RegistryVersion(TUint32 aUid, TVersion& aVersion);
+	static TUint32 ReleaseUid(const TPheGetItem& aItem);            // the release's "uid" in the index, 0 = none
+	struct TRegistryEntry { TUint32 iUid; TInt iResult; TVersion iVersion; };
+	RArray<TRegistryEntry> iRegistry;                               // asked once each, until something is installed or removed
+	Swi::RSisRegistrySession iRegistrySession;
+	TBool iRegistryOpen;
 	static TBool StubFile(const TPheGetItem& aItem, TDes& aFile);   // z:\system\install\<group>_stub.sis
 	HBufC8* iInstalledText;                    // installed.txt, read once (InstalledTagL)
 	TBool iInstalledLoaded;

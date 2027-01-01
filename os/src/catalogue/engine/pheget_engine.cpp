@@ -18,6 +18,7 @@
 #include <httpstringconstants.h>
 #include <swinstapi.h>
 #include <swinstdefs.h>
+#include <swi/sisregistryentry.h>
 
 _LIT8(KUserAgent, "pheget/1 (Phorepoc)");
 
@@ -64,6 +65,9 @@ void CPheGet::ConstructL()
 CPheGet::~CPheGet()
 	{
 	delete iInstalledText;
+	iRegistry.Close();
+	if (iRegistryOpen)
+		iRegistrySession.Close();
 	iIndexes.ResetAndDestroy();
 	if (iSessionOpen)
 		iSession.Close();
@@ -918,6 +922,9 @@ TBool CPheGet::NeedsNewerSystemL(const TPheGetItem& aItem)
 		TPheGetItem dep;
 		if (have.Length() || !FindL(req->At(i).Str(), dep) || HiddenHere(dep.iItem))
 			continue;
+		InstalledTagL(dep, have);               // (installed from a file, or part of the image)
+		if (have.Length())
+			continue;
 		++iDepth;
 		TRAPD(err, newer = NeedsNewerSystemL(dep));
 		--iDepth;
@@ -1025,6 +1032,12 @@ TUint32 CPheGet::PackageUidL(const TPheGetItem& aItem)
 		}
 	if (uid || !aItem.iRelease)
 		return uid;
+	TFileName stub;
+	TEntry e;
+	TVersion version;
+	uid = ReleaseUid(aItem);
+	if (uid && !(StubFile(aItem, stub) && iFs.Entry(stub, e) == KErrNone) && RegistryVersion(uid, version) == KErrNone)
+		return uid;                             // installed from a file (what the image carries cannot be removed)
 	// installed before uids.txt existed: the cached package of its release (the same package UID across versions)
 	TPtrC8 asset = aItem.iRelease->GetStr(_L8("asset"));
 	if (asset.Length() == 0 || asset.Length() > 100)
@@ -1063,6 +1076,7 @@ TInt CPheGet::UninstallL(const TPheGetItem& aItem)
 		list.Append(_L("installed.txt"));
 		SetLineL(list, id, KNullDesC8);
 		iInstalledLoaded = EFalse;
+		iRegistry.Reset();
 		list = KPheGetDir;
 		list.Append(_L("uids.txt"));
 		SetLineL(list, id, KNullDesC8);
@@ -1120,7 +1134,8 @@ TInt CPheGet::InstallL(const TPheGetItem& aItem, TChar aDrive)
 				Log(_L8("%S needs %S, which no loaded index lists"), &id, &rid);
 				return KErrNotFound;
 				}
-			if (HiddenHere(dep.iItem))      // the image has it: the requirement is met
+			InstalledTagL(dep, have);
+			if (have.Length() || HiddenHere(dep.iItem))   // installed from a file, or the image has it: the requirement is met
 				continue;
 			Log(_L8("%S needs %S: installing it first"), &id, &rid);
 			++iDepth;
@@ -1290,10 +1305,77 @@ void CPheGet::InstalledTagL(const TDesC8& aId, TDes8& aTag)
 void CPheGet::InstalledTagL(const TPheGetItem& aItem, TDes8& aTag)
 	{
 	InstalledTagL(aItem.Id(), aTag);
+	TVersion version;
+	if (aTag.Length())                          // installed from here; removed in the Control Panel since?
+		{
+		const TUint32 recorded = PackageUidL(aItem);
+		if (recorded && RegistryVersion(recorded, version) == KErrNotFound)
+			aTag.Zero();
+		else
+			return;
+		}
 	TFileName stub;
 	TEntry e;
-	if (aTag.Length() == 0 && StubFile(aItem, stub) && iFs.Entry(stub, e) == KErrNone)
+	if (StubFile(aItem, stub) && iFs.Entry(stub, e) == KErrNone)
+		{
 		aTag = KPheGetInImage;                  // a fresh image: the browser is in it, but Catalogue never installed it
+		return;
+		}
+	const TUint32 uid = ReleaseUid(aItem);
+	if (uid && aTag.MaxLength() >= 32 && RegistryVersion(uid, version) == KErrNone)
+		aTag.Format(_L8("v%d.%d.%d"), version.iMajor, version.iMinor, version.iBuild);   // installed from a file
+	}
+
+TUint32 CPheGet::ReleaseUid(const TPheGetItem& aItem)
+	{
+	TPtrC8 text = aItem.iRelease ? aItem.iRelease->GetStr(_L8("uid")) : TPtrC8();
+	if (text.Left(2).CompareF(_L8("0x")) != 0)
+		return 0;
+	TLex8 lex(text.Mid(2));
+	TUint32 uid = 0;
+	return lex.Val(uid, EHex) == KErrNone ? uid : 0;
+	}
+
+TInt CPheGet::RegistryVersion(TUint32 aUid, TVersion& aVersion)
+	{
+	for (TInt i = 0; i < iRegistry.Count(); ++i)
+		if (iRegistry[i].iUid == aUid)
+			{
+			aVersion = iRegistry[i].iVersion;
+			return iRegistry[i].iResult;
+			}
+	if (!iRegistryOpen)
+		{
+		const TInt err = iRegistrySession.Connect();
+		if (err != KErrNone)
+			return err == KErrNotFound ? KErrNotReady : err;   // (no registry is no answer about the package)
+		iRegistryOpen = ETrue;
+		}
+	TRegistryEntry e;
+	e.iUid = aUid;
+	e.iVersion = TVersion();
+	e.iResult = KErrNone;
+	TBool there = EFalse;
+	TRAP(e.iResult, there = iRegistrySession.IsInstalledL(TUid::Uid(TInt(aUid))));
+	if (e.iResult != KErrNone)
+		return e.iResult == KErrNotFound ? KErrNotReady : e.iResult;
+	if (!there)
+		e.iResult = KErrNotFound;
+	else
+		{
+		Swi::RSisRegistryEntry entry;
+		e.iResult = entry.Open(iRegistrySession, TUid::Uid(TInt(aUid)));
+		if (e.iResult == KErrNone)
+			{
+			TRAP(e.iResult, e.iVersion = entry.VersionL());
+			entry.Close();
+			}
+		if (e.iResult == KErrNotFound)
+			e.iResult = KErrNotReady;
+		}
+	iRegistry.Append(e);
+	aVersion = e.iVersion;
+	return e.iResult;
 	}
 
 TBool CPheGet::StubFile(const TPheGetItem& aItem, TDes& aFile)
@@ -1330,7 +1412,19 @@ TBool CPheGet::StubVersion(const TDesC8& aStub, TDes8& aTag)
 TBool CPheGet::UpdateOfL(const TPheGetItem& aItem, const TDesC8& aInstalled)
 	{
 	if (aInstalled != KPheGetInImage)
-		return aInstalled != aItem.Tag();
+		{
+		TBuf8<64> recorded;
+		InstalledTagL(aItem.Id(), recorded);
+		return recorded.Length() ? aInstalled != aItem.Tag() : CompareVersions(aInstalled, aItem.Tag()) < 0;
+		}
+	TVersion version;                           // the image's own copy, or a newer one installed over it from a file
+	const TUint32 uid = ReleaseUid(aItem);
+	if (uid && RegistryVersion(uid, version) == KErrNone && (version.iMajor || version.iMinor || version.iBuild))
+		{
+		TBuf8<40> there;
+		there.Format(_L8("v%d.%d.%d"), version.iMajor, version.iMinor, version.iBuild);
+		return CompareVersions(there, aItem.Tag()) < 0;
+		}
 	TFileName file;
 	if (!StubFile(aItem, file))
 		return ETrue;
@@ -1344,6 +1438,7 @@ TBool CPheGet::UpdateOfL(const TPheGetItem& aItem, const TDesC8& aInstalled)
 void CPheGet::RecordInstalledL(const TDesC8& aId, const TDesC8& aTag)
 	{
 	iInstalledLoaded = EFalse;                  // (InstalledTagL rereads)
+	iRegistry.Reset();
 	TFileName list(KPheGetDir);
 	list.Append(_L("installed.txt"));
 	SetLineL(list, aId, aTag);
